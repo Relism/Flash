@@ -15,6 +15,6 @@ import java.util.function.Consumer;
 @FunctionalInterface
 public interface Check {
 
-    /** What checks each value decoded as {@code type}, prepared now, or null when there is nothing to check. */
-    Consumer<Object> of(Type type);
+    /** What checks each value {@code codec} decodes as {@code type}, prepared now, or null when there is nothing to check. */
+    Consumer<Object> of(Type type, Codec codec);
 }

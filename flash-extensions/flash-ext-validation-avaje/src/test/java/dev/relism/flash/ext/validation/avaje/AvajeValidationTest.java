@@ -1,5 +1,6 @@
 package dev.relism.flash.ext.validation.avaje;
 
+import java.util.List;
 import dev.relism.flash.ext.jackson.json.JsonHandler;
 import dev.relism.flash.ext.jackson.json.JsonModule;
 import dev.relism.flash.App;
@@ -35,7 +36,9 @@ class AvajeValidationTest {
         AvajeValidation engine = new AvajeValidation();
         engine.verify(new Bounded(5));
         ValidationException broken = assertThrows(ValidationException.class, () -> engine.verify(new Bounded(50)));
-        assertEquals("n", broken.violations().get(0).path());
+        assertEquals("/n", broken.violations().get(0).pointer());
+        broken = assertThrows(ValidationException.class, () -> engine.verify(List.of(new Bounded(5), new Bounded(50))));
+        assertEquals("/1/n", broken.violations().get(0).pointer());
     }
 
     /** Its only rule is a cascade through Avaje's own @Valid, which is not kept at runtime: the adapter says it. */
@@ -121,7 +124,7 @@ class AvajeValidationTest {
         app.request().json("{\"name\":\"\",\"email\":\"nope\",\"age\":5,\"address\":{\"street\":\"Main\"}}")
                 .post("/users")
                 .expectStatus(422)
-                .expectHeader("Content-Type", "application/json")
+                .expectHeader("Content-Type", "application/problem+json")
                 .expectBodyContains("name")
                 .expectBodyContains("email")
                 .expectBodyContains("age");
@@ -149,6 +152,6 @@ class AvajeValidationTest {
         app.request().json("[" + valid + "," + valid + "]").post("/users/bulk").expectStatus(200).expectBody("created:2");
         app.request().json("[" + valid + "," + broken + "]").post("/users/bulk")
                 .expectStatus(422)
-                .expectBodyContains("[1].name");
+                .expectBodyContains("\"pointer\":\"/1/name\"");
     }
 }

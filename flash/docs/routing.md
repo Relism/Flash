@@ -86,7 +86,8 @@ such as WebDAV's `PROPFIND`.
   such as `Content-Length` are those the `GET` would send. This holds when a route for every method
   covers the path too; that route gets the `HEAD` only when the path has no `GET` route.
 - A path that exists under other methods answers `405` with an `Allow` header listing them.
-- A path that exists under none answers `404` through `onNotFound`.
+- A path that exists under none answers `404` through the `onNotFound` of the deepest mount that
+  declares one; see [errors.md](errors.md#scopes).
 - A `WebSocketHandler` route is stored under its own key (`WS`), so one path can serve a normal
   `GET` and a WebSocket. A request is tried as a WebSocket first when it carries
   `Upgrade: websocket` (HTTP/1.1) or an extended CONNECT with `:protocol` `websocket` (HTTP/2),

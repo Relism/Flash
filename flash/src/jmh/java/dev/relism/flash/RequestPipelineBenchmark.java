@@ -94,7 +94,8 @@ public class RequestPipelineBenchmark {
 
     router = new Router();
     router.add(HttpMethod.GET, "/users/{id}", exchange -> exchange.answer("ok"));
-    router.compile(exchange -> {});
+    router.fallback("", exchange -> {});
+    router.compile();
     routeScratch = router.newScratch();
   }
 

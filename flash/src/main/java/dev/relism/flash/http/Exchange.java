@@ -3,14 +3,14 @@ package dev.relism.flash.http;
 import dev.relism.flash.routing.Router;
 
 import java.util.ArrayList;
-import java.util.concurrent.Callable;
 
 /**
  * One request, its mutable response plan and the transport that executes it. Reused by a
  * connection.
  *
- * <p>Handlers and middleware only prepare this object. {@link #execute()} starts a delayed
- * streaming body or duplex protocol after preparation has completed.
+ * <p>A handler prepares this object, then {@link Handler#serve} runs what it left: a streaming
+ * body or a duplex protocol. Both happen at the end of the middleware chain, so every middleware
+ * encloses the whole exchange: when its {@code next} returns, the exchange is over.
  */
 public final class Exchange {
     private Request request;
@@ -18,15 +18,9 @@ public final class Exchange {
     private Duplex transport;
     private DuplexHandler duplex;
     private boolean switchProtocol;
-    private Around around;
+    private boolean executed;
     private ArrayList<Router.Scratch> embeddedScratch;
     private int embeddedDepth;
-
-    /** Encloses the work {@link #execute()} runs after the middleware chain has returned. */
-    @FunctionalInterface
-    public interface Around {
-        void run(Callable<?> deferred) throws Exception;
-    }
 
     public Exchange reset(Request request, Response response, Duplex transport) {
         this.request = request;
@@ -61,58 +55,34 @@ public final class Exchange {
         response = value instanceof Response answer ? answer : value == null ? response : response.setBody(value);
     }
 
-    public void recover(Object value) {
+    /** Replaces whatever was prepared with {@code value}, and runs it if it streams: how a failure is answered. */
+    public void recover(Object value) throws Exception {
         clear();
         answer(value);
+        execute();
     }
 
     private void clear() {
         duplex = null;
         switchProtocol = false;
-        around = null;
+        executed = false;
     }
 
-    /** Whether a duplex handler or a streaming body is left for {@link #execute()} to run. */
-    public boolean deferred() {
-        return duplex != null || response.streamingBody() != null;
-    }
-
-    /**
-     * Has {@code scope} enclose the deferred work, so what a middleware set up around the chain (the
-     * caller's identity, a transaction) also holds while a duplex handler or a streaming body runs.
-     * A middleware registers it after {@code next} returns; the outermost one encloses the others.
-     */
-    public void around(Around scope) {
-        Around inner = around;
-        around = inner == null ? scope : deferred -> scope.run(() -> {
-            inner.run(deferred);
-            return null;
-        });
-    }
-
-    public void duplex(DuplexHandler handler, boolean switchProtocol) {
+    void duplex(DuplexHandler handler, boolean switchProtocol) {
         duplex = handler;
         this.switchProtocol = switchProtocol;
     }
 
-    /** Executes only bodies that must run after middleware; fixed responses stay with the writer. */
-    public void execute() throws Exception {
+    /**
+     * Runs the streaming body or duplex protocol the handler left, once: an app embedded in another
+     * has run it by the time the outer handler returns.
+     */
+    void execute() throws Exception {
         Response.Streaming streaming = response.streamingBody();
-        if (duplex == null && streaming == null) return;
+        if (executed || duplex == null && streaming == null) return;
+        executed = true;
         if (transport == null) throw new IllegalStateException("this exchange has no streaming transport");
         transport.bind(response, switchProtocol);
-        try {
-            if (around == null) run(streaming);
-            else around.run(() -> {
-                run(streaming);
-                return null;
-            });
-        } catch (AnsweredFailure answered) {
-            // the handler already told its peer
-        }
-    }
-
-    private void run(Response.Streaming streaming) throws Exception {
         if (duplex != null) duplex.execute(this);
         else streaming.write(transport);
     }

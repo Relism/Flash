@@ -33,8 +33,8 @@ An `App` can run on one server only.
 | `install(modules...)` | Run `Module.install(app)` for each module |
 | `add(...)`, `replace(...)` | Register services. See [services.md](services.md) |
 | `onStart(work)` | Run code once all services exist and before the first connection |
-| `onError(handler)` | Replace the [error handler](errors.md) |
-| `onNotFound(action)` | Replace the 404 handler |
+| `onError(handler)` | The [error handler](errors.md#scopes) of this app or mount |
+| `onNotFound(action)` / `onNotFound(handler)` | The [404 handler](errors.md#scopes) of this app or mount |
 
 `services()` returns the app's `Services`. It is readable only after the server has started.
 

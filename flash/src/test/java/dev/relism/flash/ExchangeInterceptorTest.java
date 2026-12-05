@@ -1,6 +1,7 @@
 package dev.relism.flash;
 
 import dev.relism.flash.http.Exchange;
+import dev.relism.flash.http.HttpException;
 import dev.relism.flash.routing.ExchangeInterceptor;
 import dev.relism.flash.routing.Next;
 import dev.relism.flash.routing.Route;
@@ -36,7 +37,8 @@ class ExchangeInterceptorTest {
         App app = App.create()
                 .add(ExchangeInterceptor.class, interceptor)
                 .get("/users/{id}", (request, response) -> { throw new IllegalArgumentException("bad"); })
-                .onError((failure, request, response) -> response.status(422).body("invalid"));
+                .onError((failure, request, response) ->
+                        response.status(failure instanceof HttpException refused ? refused.status() : 422).body("invalid"));
 
         server = Server.start(app, ServerConfig.builder().host("127.0.0.1").port(0).build());
 

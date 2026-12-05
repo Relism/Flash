@@ -9,7 +9,6 @@ import dev.relism.flash.ext.data.core.TxDefinition;
 import dev.relism.flash.ext.data.core.TxException;
 import dev.relism.flash.ext.data.core.TxManager;
 import dev.relism.flash.http.AnsweredFailure;
-import dev.relism.flash.http.Exchange;
 import dev.relism.flash.routing.Middleware;
 import dev.relism.flash.routing.MiddlewareKey;
 import dev.relism.flash.routing.MiddlewareNode;
@@ -60,7 +59,7 @@ public final class DataModule implements Module {
         app.install(PageModules.serde(), PageModules.openapi());
     }
 
-    /** {@link Transactional} on the handler class: the whole request in one transaction, as it says. */
+    /** {@link Transactional} on the handler class: the whole exchange in one transaction, a stream included. */
     private List<MiddlewareNode> transactional(Class<?> handler) {
         Transactional declared = handler.getAnnotation(Transactional.class);
         if (declared == null) return List.of();
@@ -73,13 +72,14 @@ public final class DataModule implements Module {
             case NOT_SUPPORTED, NEVER -> TransactionPropagation.NOT_SUPPORTED;
         });
         Class<?>[] commitDespite = declared.dontRollbackOn();
-        Exchange.Around inTransaction = work -> {
+        Middleware middleware = (exchange, next) -> {
             if (type == Transactional.TxType.NEVER && tx.isActive())
                 throw new TxException("NEVER: " + handler.getName() + " runs inside a transaction");
             Exception[] kept = new Exception[1];
             tx.call(definition, () -> {
                 try {
-                    return work.call();
+                    next.handle(exchange);
+                    return null;
                 } catch (Exception failure) {
                     // dontRollbackOn: the transaction commits, and the exception still reaches the caller.
                     Throwable reason = failure instanceof AnsweredFailure answered ? answered.getCause() : failure;
@@ -93,14 +93,6 @@ public final class DataModule implements Module {
                 }
             });
             if (kept[0] != null) throw kept[0];
-        };
-        Middleware middleware = (exchange, next) -> {
-            inTransaction.run(() -> {
-                next.handle(exchange);
-                return null;
-            });
-            // a duplex handler or a streaming body runs after the chain, in a transaction of its own
-            if (exchange.deferred()) exchange.around(inTransaction);
         };
         return List.of(MiddlewareNode.of(TRANSACTION, middleware));
     }

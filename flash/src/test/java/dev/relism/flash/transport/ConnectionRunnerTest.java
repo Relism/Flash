@@ -30,7 +30,8 @@ class ConnectionRunnerTest {
     Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
     ScratchPool scratchPool = new ScratchPool();
     Router router = new Router();
-    router.compile(Errors.notFound(false)::prepare);
+    router.fallback("", Errors.notFound(false)::serve);
+    router.compile();
     ServerConfig configuration = ServerConfig.builder().port(0).build();
 
     ConnectionProtocol throwingProtocol =
@@ -85,7 +86,8 @@ class ConnectionRunnerTest {
     Set<Socket> activeSockets = ConcurrentHashMap.newKeySet();
     ScratchPool scratchPool = new ScratchPool();
     Router router = new Router();
-    router.compile(Errors.notFound(false)::prepare);
+    router.fallback("", Errors.notFound(false)::serve);
+    router.compile();
     ServerConfig configuration =
         ServerConfig.builder().port(0).maxConnections(1).build();
 

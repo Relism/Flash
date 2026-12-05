@@ -13,7 +13,7 @@ public final class PreparedApp implements AutoCloseable {
         this.services = services;
     }
 
-    /** Prepares the response on the existing exchange; the outer application executes its deferred body. */
+    /** Serves the exchange through this app's routes, middleware and error handlers, streams included. */
     public void handle(Exchange exchange) throws Exception {
         exchange.dispatchEmbedded(router);
     }

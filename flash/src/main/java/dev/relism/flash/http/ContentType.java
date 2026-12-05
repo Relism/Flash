@@ -39,6 +39,7 @@ public enum ContentType {
   MSGPACK("application/msgpack"),
   CBOR("application/cbor"),
   LD_JSON("application/ld+json"),
+  PROBLEM_JSON("application/problem+json"),
 
   // Image
   IMAGE_PNG("image/png"),
@@ -59,11 +60,14 @@ public enum ContentType {
   VIDEO_MP4("video/mp4"),
   VIDEO_WEBM("video/webm");
 
+  @Getter(lombok.AccessLevel.NONE)
+  private final String value;
   private final byte[] bytes;
   private final byte[] hpackBytes;
   private static final ContentType[] ALL = values();
 
   ContentType(String value) {
+    this.value = value;
     this.bytes = value.getBytes(StandardCharsets.UTF_8);
     if (bytes.length == 0) {
       this.hpackBytes = bytes;
@@ -74,10 +78,15 @@ public enum ContentType {
     }
   }
 
+  /** The media type, {@code ""} for {@link #NONE}. */
+  public String value() {
+    return value;
+  }
+
   /** Whether this is text a person could read: {@code text/*} and the structured text formats. */
   public boolean isText() {
     return name().startsWith("TEXT_") || this == JSON || this == XML || this == LD_JSON
-        || this == NDJSON || this == GRAPHQL || this == FORM_URLENCODED;
+        || this == PROBLEM_JSON || this == NDJSON || this == GRAPHQL || this == FORM_URLENCODED;
   }
 
   /** Precompiled HPACK {@code content-type} field, or an empty array for {@link #NONE}. */

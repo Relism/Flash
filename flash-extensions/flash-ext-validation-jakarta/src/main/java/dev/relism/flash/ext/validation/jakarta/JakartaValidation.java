@@ -8,6 +8,8 @@ import dev.relism.flash.ext.validation.ValidationException.Violation;
 import dev.relism.flash.App;
 import dev.relism.flash.Module;
 import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ElementKind;
+import jakarta.validation.Path;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Email;
@@ -69,23 +71,30 @@ public class JakartaValidation implements Module, Validation {
                 || delegate.getConstraintsForClass(type).isBeanConstrained();
     }
 
-    /** A collection is checked element by element, each failure's path prefixed with its index. */
+    /** A collection is checked element by element, each failure's pointer starting with its index. */
     @Override
     public void verify(Object value) {
         List<Violation> failures = new ArrayList<>();
         if (value instanceof Collection<?> items) {
             int index = 0;
-            for (Object item : items) check(item, "[" + index++ + "].", failures);
+            for (Object item : items) check(item, List.of(index++), failures);
         } else {
-            check(value, "", failures);
+            check(value, List.of(), failures);
         }
         if (!failures.isEmpty()) throw new ValidationException(failures);
     }
 
-    private void check(Object value, String prefix, List<Violation> failures) {
+    private void check(Object value, List<Object> prefix, List<Violation> failures) {
         if (value == null) return;
         for (ConstraintViolation<?> violation : delegate.validate(value)) {
-            failures.add(new Violation(prefix + violation.getPropertyPath(), violation.getMessage()));
+            List<Object> segments = new ArrayList<>(prefix);
+            // an element's index or key sits on the node after its container; only properties are named
+            for (Path.Node node : violation.getPropertyPath()) {
+                Object at = node.getIndex() != null ? node.getIndex() : node.getKey();
+                if (node.isInIterable() && at != null) segments.add(at);
+                if (node.getKind() == ElementKind.PROPERTY) segments.add(node.getName());
+            }
+            failures.add(new Violation(Violation.pointer(segments), violation.getMessage()));
         }
     }
 

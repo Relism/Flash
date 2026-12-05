@@ -3,6 +3,7 @@ package dev.relism.flash.routing;
 import dev.relism.flash.http.ContentType;
 import dev.relism.flash.http.Handler;
 import dev.relism.flash.http.HttpException;
+import dev.relism.flash.http.HttpStatus;
 import dev.relism.flash.http.PreEncodedHeader;
 import dev.relism.flash.http.Request;
 import dev.relism.flash.http.RequestHandler;
@@ -11,16 +12,19 @@ import dev.relism.flash.template.ErrorPages;
 import lombok.extern.slf4j.Slf4j;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 /**
  * What an app answers when nobody said otherwise. In development: HTML pages with the stack trace.
- * Otherwise: {@code {"error", "status"}} JSON, and nothing internal leaves the server.
+ * Otherwise: RFC 9457 problems as {@code application/problem+json}, and nothing internal leaves the
+ * server.
  */
 @Slf4j
 public final class Errors {
 
-    private static final byte[] NOT_FOUND = "{\"error\":\"Not Found\",\"status\":404}".getBytes(StandardCharsets.US_ASCII);
-    private static final byte[] INTERNAL = "{\"error\":\"Internal Server Error\",\"status\":500}".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] NOT_FOUND = "{\"title\":\"Not Found\",\"status\":404}".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] INTERNAL = "{\"title\":\"Internal Server Error\",\"status\":500}".getBytes(StandardCharsets.US_ASCII);
 
     private Errors() {}
 
@@ -34,7 +38,7 @@ public final class Errors {
                 response.type(ContentType.TEXT_HTML);
                 return ErrorPages.renderException(request, failure);
             }
-            response.type(ContentType.JSON);
+            response.type(ContentType.PROBLEM_JSON);
             return INTERNAL;
         };
     }
@@ -46,7 +50,7 @@ public final class Errors {
                     return ErrorPages.renderNotFound(request);
                 }
                 : (request, response) -> {
-                    response.status(404).type(ContentType.JSON);
+                    response.status(404).type(ContentType.PROBLEM_JSON);
                     return NOT_FOUND;
                 });
     }
@@ -58,19 +62,54 @@ public final class Errors {
             return errors.handle(failure, request, response);
         } catch (Exception broken) {
             log.error("The error handler failed on {} {}", request.requestLine().getMethodName(), request.path(), broken);
-            response.status(500).type(ContentType.JSON);
+            response.status(500).type(ContentType.PROBLEM_JSON);
             return INTERNAL;
         }
     }
 
-    /** The status, the headers and {@code {"error", "status"}} of {@code refused}. */
+    /** The status, the headers and the problem of {@code refused}; a message that only repeats the title is no detail. */
     public static byte[] render(HttpException refused, Response response) {
-        response.status(refused.status()).type(ContentType.JSON);
+        int status = refused.status();
+        response.status(status).type(ContentType.PROBLEM_JSON);
         for (PreEncodedHeader header : refused.headers()) response.header(header);
-        String message = refused.getMessage() == null ? "" : refused.getMessage();
-        StringBuilder out = new StringBuilder(32 + message.length()).append("{\"error\":\"");
-        for (int i = 0; i < message.length(); i++) {
-            char c = message.charAt(i);
+        StringBuilder out = new StringBuilder(64).append('{');
+        if (refused.type() != null) string(out.append("\"type\":"), refused.type().toString()).append(',');
+        String title = HttpStatus.reasonForCode(status);
+        if (title != null) string(out.append("\"title\":"), title).append(',');
+        out.append("\"status\":").append(status);
+        String detail = refused.getMessage();
+        if (detail != null && !detail.equals(title)) string(out.append(",\"detail\":"), detail);
+        refused.members().forEach((name, value) -> value(string(out.append(','), name).append(':'), value));
+        return out.append('}').toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static void value(StringBuilder out, Object value) {
+        switch (value) {
+            case null -> out.append("null");
+            case String text -> string(out, text);
+            case List<?> list -> {
+                out.append('[');
+                for (int i = 0; i < list.size(); i++) value(i == 0 ? out : out.append(','), list.get(i));
+                out.append(']');
+            }
+            case Map<?, ?> map -> {
+                out.append('{');
+                boolean first = true;
+                for (Map.Entry<?, ?> entry : map.entrySet()) {
+                    if (!first) out.append(',');
+                    first = false;
+                    value(string(out, (String) entry.getKey()).append(':'), entry.getValue());
+                }
+                out.append('}');
+            }
+            default -> out.append(value); // a boolean or a finite number
+        }
+    }
+
+    private static StringBuilder string(StringBuilder out, String text) {
+        out.append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
             switch (c) {
                 case '"' -> out.append("\\\"");
                 case '\\' -> out.append("\\\\");
@@ -83,6 +122,6 @@ public final class Errors {
                 }
             }
         }
-        return out.append("\",\"status\":").append(refused.status()).append('}').toString().getBytes(StandardCharsets.UTF_8);
+        return out.append('"');
     }
 }

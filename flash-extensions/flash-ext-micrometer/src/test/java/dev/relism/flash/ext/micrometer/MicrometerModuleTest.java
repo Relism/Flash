@@ -1,6 +1,7 @@
 package dev.relism.flash.ext.micrometer;
 
 import dev.relism.flash.App;
+import dev.relism.flash.http.HttpException;
 import dev.relism.flash.testing.FlashTest;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -21,7 +22,8 @@ class MicrometerModuleTest {
             .get("/users/{id}", (request, response) -> "ok")
             .any("/files/**", (request, response) -> "any")
             .get("/fail", (request, response) -> { throw new IllegalArgumentException("bad"); })
-            .onError((failure, request, response) -> response.status(422).body("invalid")));
+            .onError((failure, request, response) ->
+                    response.status(failure instanceof HttpException refused ? refused.status() : 422).body("invalid")));
 
     @Test
     void recordsRouteTemplatesFinalErrorsAndFallbacks() {

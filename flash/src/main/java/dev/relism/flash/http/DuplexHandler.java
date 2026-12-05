@@ -3,10 +3,10 @@ package dev.relism.flash.http;
 /**
  * A route whose protocol owns an exchange beyond a single response value.
  *
- * <p>{@link #prepare(Request, Response)} validates the handshake and prepares its response. Only
- * after the complete middleware chain has returned does Flash bind the transport and call
- * {@link #handle(Request, Response, Duplex)}. Extensions define framing and directionality in a
- * concrete subclass; this base imposes neither messages nor cardinality.
+ * <p>{@link #prepare(Request, Response)} validates the handshake and prepares its response; then
+ * Flash binds the transport and calls {@link #handle(Request, Response, Duplex)}, still inside the
+ * middleware chain, which therefore encloses the whole protocol. Extensions define framing and
+ * directionality in a concrete subclass; this base imposes neither messages nor cardinality.
  */
 public abstract non-sealed class DuplexHandler extends Handler {
 
@@ -18,7 +18,7 @@ public abstract non-sealed class DuplexHandler extends Handler {
         return false;
     }
 
-    /** Runs the protocol once every middleware has returned. */
+    /** Runs the protocol, once the handshake response is bound to the transport. */
     protected abstract void handle(Request request, Response response, Duplex duplex) throws Exception;
 
     @Override

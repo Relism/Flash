@@ -40,8 +40,8 @@ class HttpServerWebSocketTest {
                 session.echo(frame);
             }
         }, (exchange, next) -> {
+            exchange.response().header("X-Before", "middleware");
             next.handle(exchange);
-            exchange.response().header("X-After", "middleware");
         });
 
         app.ws("/close", new WebSocketHandler() {
@@ -121,7 +121,7 @@ class HttpServerWebSocketTest {
             assertTrue(headers.contains("Upgrade: websocket"));
             assertTrue(headers.contains("Connection: Upgrade"));
             assertTrue(headers.contains("Sec-WebSocket-Accept: "));
-            assertTrue(headers.contains("X-After: middleware"));
+            assertTrue(headers.contains("X-Before: middleware"));
 
             out.write(textFrame("hello"));
             out.flush();
