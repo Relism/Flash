@@ -49,6 +49,21 @@ class ErrorScopesTest {
     }
 
     @Test
+    void aTargetThatIsNoPathIsAMissOfTheRoot() throws Exception {
+        start(App.create()
+                .onNotFound((req, res) -> res.status(404).body("root"))
+                .mount("/api", api -> api.onNotFound((req, res) -> res.status(404).body("api"))));
+
+        for (String target : new String[] {"CONNECT example.com:443", "OPTIONS *"}) {
+            try (var socket = new java.net.Socket("127.0.0.1", server.port())) {
+                socket.getOutputStream().write((target + " HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").getBytes());
+                String answer = new String(socket.getInputStream().readAllBytes());
+                assertTrue(answer.endsWith("root"), target + " answered " + answer);
+            }
+        }
+    }
+
+    @Test
     void aMissIsAnsweredByTheDeepestMountThatSaysSoThroughItsOwnMiddleware() throws Exception {
         start(App.create()
                 .onNotFound((req, res) -> "root page")

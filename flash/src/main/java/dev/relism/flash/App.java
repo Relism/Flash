@@ -1,6 +1,5 @@
 package dev.relism.flash;
 
-import dev.relism.flash.http.AnsweredFailure;
 import dev.relism.flash.http.Handler;
 import dev.relism.flash.http.HttpException;
 import dev.relism.flash.http.HttpMethod;
@@ -382,9 +381,7 @@ public final class App {
     private static Next boundary(Next prepared, ErrorHandler errors) {
         return exchange -> {
             try {
-                prepared.handle(exchange);
-            } catch (AnsweredFailure answered) {
-                // the handler told its peer itself; the middleware has seen it fail
+                exchange.run(prepared);
             } catch (Exception failure) {
                 if (exchange.response().isCommitted()) throw failure;
                 exchange.recover(Errors.recover(errors, failure, exchange.request(), exchange.response()));

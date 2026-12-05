@@ -1,5 +1,6 @@
 package dev.relism.flash.http;
 
+import dev.relism.flash.routing.Next;
 import dev.relism.flash.routing.Router;
 
 import java.util.ArrayList;
@@ -53,6 +54,20 @@ public final class Exchange {
 
     public void answer(Object value) {
         response = value instanceof Response answer ? answer : value == null ? response : response.setBody(value);
+    }
+
+    /**
+     * Runs {@code chain}, then what it left to stream: the body of a middleware that answered
+     * without calling {@code next}. An {@link AnsweredFailure} goes on to the app around an embedded
+     * one, so its middleware sees the work fail too, and ends here for the outermost app.
+     */
+    public void run(Next chain) throws Exception {
+        try {
+            chain.handle(this);
+            execute();
+        } catch (AnsweredFailure answered) {
+            if (embeddedDepth > 0) throw answered;
+        }
     }
 
     /** Replaces whatever was prepared with {@code value}, and runs it if it streams: how a failure is answered. */

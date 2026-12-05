@@ -31,8 +31,9 @@ import java.nio.charset.StandardCharsets;
  * once, and its middleware runs before the handshake like any other route's. A route for every
  * method lives under {@code *}, which matches any token; a route under a method of its own wins
  * over it. A path that ends in {@code /**} names what that matched {@code **}. A request no route
- * takes goes to the fallback of the deepest prefix that has one, under the key {@code @}, a byte
- * no method token carries. Built by the app when the server starts; nothing is added afterwards.
+ * takes goes to the fallback of the deepest mount that has one, under the key {@code @}, a byte
+ * no method token carries, or else to the root's. Built by the app when the server starts; nothing
+ * is added afterwards.
  */
 public final class Router {
 
@@ -45,6 +46,7 @@ public final class Router {
     private final Set<Next> everyMethod = Collections.newSetFromMap(new IdentityHashMap<>());
     private FastPathRouter<ByteView, Next> fsm;
     private String[] paramNames;
+    private Next root;
 
     /** Adds a route; {@code method == null} is the WebSocket route key. */
     public void add(HttpMethod method, String path, Next handler) {
@@ -75,7 +77,9 @@ public final class Router {
      */
     public void fallback(String prefix, Next handler) {
         String target = PathUtils.sanitize(prefix);
-        builder.add(pattern("@" + (target.equals("/") ? "" : target) + "/**"), handler);
+        // the root answers every target, a path or not: *, host:port
+        if (target.equals("/")) root = handler;
+        else builder.add(pattern("@" + target + "/**"), handler);
     }
 
     /** Freezes the routes. */
@@ -107,6 +111,7 @@ public final class Router {
             if (get != null) handler = get;
         }
         if (handler == null) handler = match(MISS, request, scratch);
+        if (handler == null) handler = root;
 
         handler.handle(exchange);
         return exchange.response();

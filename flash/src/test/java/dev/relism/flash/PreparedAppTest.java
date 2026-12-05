@@ -70,6 +70,29 @@ class PreparedAppTest {
         }
     }
 
+    @Test void anAnsweredFailureOfAnEmbeddedAppFailsTheMiddlewareOfTheAppAroundIt() throws Exception {
+        var seen = new java.util.concurrent.CopyOnWriteArrayList<Throwable>();
+        var config = ServerConfig.builder().host("127.0.0.1").port(0).build();
+        try (var child = App.create().get("/events", new SseHandler() {
+            @Override protected void handle(Request request, SseStream stream) throws Exception {
+                stream.send("told");
+                throw new dev.relism.flash.http.AnsweredFailure(new IllegalStateException("told the peer"));
+            }
+        }).prepare(config); var client = HttpClient.newHttpClient()) {
+            Server server = Server.start(App.create().any("/events/**", (req, res) -> res, (exchange, next) -> {
+                try { child.handle(exchange); } catch (dev.relism.flash.http.AnsweredFailure answered) { seen.add(answered); throw answered; }
+            }), config);
+            try {
+                var result = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/events")).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, result.statusCode());
+                assertEquals("data: told\n\n", result.body());
+            } finally {
+                server.stop().join();
+            }
+        }
+        assertEquals(1, seen.size());
+    }
+
     @Test void startupErrorClosesPreparedServicesAndPreservesTheError() {
         var closed = new AtomicBoolean();
         class Lifetime implements AutoCloseable { public void close() { closed.set(true); } }

@@ -78,7 +78,7 @@ App.create()
 | Failure | Answered by |
 |---|---|
 | A route throws | The `onError` of the route's mount, or of the nearest mount around it that has one, else the default |
-| No route takes the path | The deepest mount that declares `onError` or `onNotFound` and whose prefix the path is under, through that mount's middleware: its `onNotFound`, or that of the nearest mount around it. With none, the miss is a `404` `HttpException` for its `onError` |
+| No route takes the path | The deepest mount that declares `onError` or `onNotFound` and whose prefix the path is under, through that mount's middleware: its `onNotFound`, or that of the nearest mount around it. With none, the miss is a `404` `HttpException` for its `onError`. A target that is no path (`OPTIONS *`, a `CONNECT` authority) is a miss of the root |
 | Another method takes the path | `405` with `Allow`, through the same mount |
 
 Prefixes match on segment boundaries: `/api` takes `/api` and `/api/x`, not `/apiary`. A prefix may

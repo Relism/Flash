@@ -31,7 +31,8 @@ returned, so after `next` its headers and status can still change.
 ### Streams and duplex protocols
 
 A duplex handler (SSE, gRPC, WebSocket) and a `Response.streaming` body run at the end of the chain,
-right after the handler: when `next` returns, the exchange is over. Whatever a middleware sets up
+right after the handler: when `next` returns, the exchange is over. A middleware that answers with a
+stream without calling `next` has it run when that middleware returns. Whatever a middleware sets up
 around `next`, a thread-local, a transaction, a lock, holds for the whole stream and is released
 once:
 
@@ -48,7 +49,8 @@ An exception the stream throws passes through the middleware like any other.
 
 A duplex handler that reports a failure to its peer in its own protocol (gRPC trailers) throws
 `AnsweredFailure` with the cause: the middleware sees the work fail, a transaction rolls back, and
-the app then drops it, since the peer already has its answer.
+the outermost app then drops it, since the peer already has its answer. From an embedded app it
+goes on through the middleware of the app around it.
 
 ### Where middleware attaches
 

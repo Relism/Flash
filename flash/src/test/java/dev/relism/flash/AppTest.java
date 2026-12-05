@@ -265,6 +265,16 @@ class AppTest {
     }
 
     @Test
+    void aMiddlewareThatAnswersWithAStreamWithoutTheHandlerStillSendsIt() throws Exception {
+        start(App.create().get("/events", (req, res) -> "handler", (exchange, next) ->
+                exchange.answer(exchange.response().streaming(out -> out.write("from middleware".getBytes())))));
+
+        HttpResponse<String> response = get("/events");
+        assertEquals(200, response.statusCode());
+        assertEquals("from middleware", response.body());
+    }
+
+    @Test
     void anAnsweredFailureFailsTheMiddlewareAroundTheHandlerButNotTheExchange() throws Exception {
         List<Throwable> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
         Middleware scope = (exchange, next) -> {

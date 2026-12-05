@@ -207,8 +207,8 @@ public class Response {
   }
 
   /**
-   * Writes this response as it is produced: {@code body} runs once the handler and every
-   * middleware around it have returned, so all of them can still set the status and headers. These
+   * Writes this response as it is produced: {@code body} runs at the end of the middleware chain,
+   * inside every middleware, or once the middleware that answered it returns. Status and headers
    * leave with the body's first write or flush, and the trailers when it returns. A body that never
    * writes answers like a handler that set no body; one that fails before writing answers with the
    * app's error handler.
