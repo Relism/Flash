@@ -93,7 +93,14 @@ class JsonHandlerTest {
     private static Request request(String body) {
         return new Request(new RequestLine(HttpMethod.POST,
                 new FastPathViews.StringByteView("/users"), null,
-                new FastPathViews.StringByteView("HTTP/1.1"), new Http1HeaderMap()),
+                new FastPathViews.StringByteView("HTTP/1.1"), typed()),
                 body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Http1HeaderMap typed() {
+        byte[] line = "Content-Type: application/json\r\n".getBytes(StandardCharsets.US_ASCII);
+        Http1HeaderMap headers = new Http1HeaderMap();
+        headers.reset(line, 0, line.length);
+        return headers;
     }
 }

@@ -69,6 +69,15 @@ class CodecDocsTest {
         }
     }
 
+    /** Answers nothing; {@code ?accepted} chooses its own status. */
+    public static final class Cancel extends CodecRequestHandler<Xmlish, Order, Jsonish, Void> {
+        @Override protected Void handle(Request request, Response response, Order order) {
+            if (request.query("accepted") != null) response.status(202);
+            response.header("X-Order", order == null ? "none" : order.reference());
+            return null;
+        }
+    }
+
     @FromRequest
     record Lookup(String reference) {}
 
@@ -102,7 +111,40 @@ class CodecDocsTest {
             .add(OpenApiContributor.class, LookupDocs.class)
             .install(new OpenApiModule("/openapi", "Orders", "1.0.0"))
             .route(HttpMethod.POST, "/orders", PlaceOrder.class)
-            .route(HttpMethod.GET, "/orders", FindOrder.class));
+            .route(HttpMethod.GET, "/orders", FindOrder.class)
+            .route(HttpMethod.POST, "/cancel", Cancel.class));
+
+    @Test
+    void aBodyOfAnotherMediaTypeIsA415AndNoBodyIsNoInput() {
+        app.request().header("Content-Type", "Application/XML; charset=utf-8").body("<order/>").post("/cancel")
+                .expectStatus(204).expectHeader("X-Order", "A-1");
+        app.request().json("{}").post("/cancel")
+                .expectStatus(415).expectHeader("Content-Type", "application/problem+json")
+                .expectBodyContains("\"detail\":\"The body is not application/xml\"");
+        app.request().body("<order/>").post("/cancel").expectStatus(415);
+        app.request().header("Content-Type", "application/xmlish").body("<order/>").post("/cancel").expectStatus(415);
+        app.request().post("/cancel").expectStatus(204).expectHeader("X-Order", "none");
+    }
+
+    @Test
+    void nothingToAnswerIsA204UnlessTheHandlerChoseAStatus() {
+        app.request().post("/cancel?accepted=yes").expectStatus(202);
+        String document = app.get("/openapi.json").expectStatus(200).body();
+        String cancel = document.substring(document.indexOf("\"/cancel\""));
+        assertTrue(cancel.contains("\"204\":{\"description\":\"No Content\"}"), cancel);
+        assertFalse(cancel.contains("\"200\""), cancel);
+    }
+
+    @Test
+    void aBodyBringsItsUnreadableAndUnsupportedAnswers() {
+        String document = app.get("/openapi.json").expectStatus(200).body();
+        String post = document.substring(document.indexOf("\"/orders\""));
+        assertTrue(post.contains("\"400\":{\"$ref\":\"#/components/responses/BadRequest\"}"), post);
+        assertTrue(post.contains("\"415\":{\"$ref\":\"#/components/responses/UnsupportedMediaType\"}"), post);
+        assertTrue(document.contains("\"UnsupportedMediaType\":{\"description\":\"The body is not application/xml\",\"content\":{\"application/problem+json\""), document);
+        assertFalse(post.contains("\"422\""), "nothing checks an Order: " + post);
+        assertTrue(document.contains("\"Problem\":"), document);
+    }
 
     @Test
     void an_input_read_from_the_request_is_not_a_body() {

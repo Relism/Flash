@@ -3,6 +3,7 @@ package dev.relism.flash.ext.serde;
 import dev.relism.flash.Services;
 import dev.relism.flash.ext.openapi.OpenApiContributor;
 import dev.relism.flash.ext.openapi.OpenApiOperationContribution;
+import dev.relism.flash.ext.openapi.OpenApiResponseContribution;
 import java.lang.reflect.Field;
 import java.lang.reflect.Type;
 import java.util.List;
@@ -37,6 +38,12 @@ final class CodecDocs implements OpenApiContributor {
                 .responseType(signature[3]);
         // Named as the binder reads it: with the input codec's names.
         if (parameters) operation.requestParameters(signature[1], codec(signature[0])::wireName);
+        if (body) {
+            operation.response(400, OpenApiResponseContribution.of("The body could not be read"))
+                    .response(415, OpenApiResponseContribution.of("The body is not " + codec(signature[0]).contentType().value()));
+            if (services.all(Check.class).stream().anyMatch(check -> check.of(signature[1], codec(signature[0])) != null))
+                operation.response(422, OpenApiResponseContribution.of("The body breaks a rule of its type"));
+        }
         return operation.build();
     }
 

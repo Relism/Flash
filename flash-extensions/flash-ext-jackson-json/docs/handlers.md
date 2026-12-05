@@ -26,11 +26,12 @@ Answers have `Content-Type: application/json`.
 
 | Cause | Status |
 |---|---|
+| A body whose `Content-Type` is not `application/json` | 415 |
 | Body is not valid JSON for `I`, or truncated | 400, message `Invalid request body: <jackson message>` |
 | A [validation engine](../../flash-ext-validation-core/README.md) rejects `I` | 422, listing every broken rule |
 
-Neither reaches `handle`. Both are `HttpException`s, so the default error handler answers them as
-`{"error": "...", "status": ...}`.
+None reaches `handle`. All are `HttpException`s, so the default error handler answers them as
+[problems](../../../flash/docs/errors.md#default-handler).
 
 ## Without a typed handler
 

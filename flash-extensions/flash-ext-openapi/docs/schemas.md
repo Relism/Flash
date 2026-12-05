@@ -2,7 +2,8 @@
 
 Each Java type is described once under `components.schemas` and referenced by `$ref` wherever it
 appears. The name is the class's simple name, or `@Schema(name)`. If two types share a name the
-second gets a numeric suffix (`User2`).
+second gets a numeric suffix (`User2`). `Problem` is the failure shape (see
+[operations.md](operations.md)), so a type of that name is `Problem2`.
 
 ## Type mapping
 

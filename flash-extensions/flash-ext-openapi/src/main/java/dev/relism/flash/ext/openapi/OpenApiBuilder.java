@@ -7,7 +7,6 @@ import dev.relism.flash.http.Response;
 import dev.relism.flash.routing.Route;
 
 import java.lang.reflect.Type;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -33,15 +32,24 @@ import java.util.Set;
 public final class OpenApiBuilder {
 
     private static final String OPENAPI_VERSION = "3.0.3";
-    private static final String ERROR_SCHEMA = "Error";
+    static final String ERROR_SCHEMA = "Problem";
     private static final String ERROR_REF = "#/components/schemas/" + ERROR_SCHEMA;
     private static final String RESPONSE_REF = "#/components/responses/";
 
-    /** What Flash answers every failure with ({@code Errors}): one object, everywhere. */
+    /** What Flash answers every failure with ({@code Errors}): an RFC 9457 problem. */
     private static final Map<String, Object> ERROR_SHAPE = Map.of(
             "type", "object",
-            "properties", Map.of("error", Map.of("type", "string"), "status", Map.of("type", "integer")),
-            "required", List.of("error", "status"));
+            "properties", Map.of(
+                    "type", Map.of("type", "string", "format", "uri"),
+                    "title", Map.of("type", "string"),
+                    "status", Map.of("type", "integer"),
+                    "detail", Map.of("type", "string"),
+                    "instance", Map.of("type", "string", "format", "uri-reference"),
+                    "errors", Map.of("type", "array", "items", Map.of(
+                            "type", "object",
+                            "properties", Map.of("pointer", Map.of("type", "string"), "detail", Map.of("type", "string")),
+                            "required", List.of("pointer", "detail")))),
+            "required", List.of("status"));
 
     private String title = "API";
     private String version = "1.0.0";
@@ -286,7 +294,10 @@ public final class OpenApiBuilder {
             declaredStatuses.add(status);
             byStatus.put(status, response(status, response, handlerClass));
         }
-        if (byStatus.isEmpty()) byStatus.put(200, inferredResponse(handlerClass));
+        if (byStatus.isEmpty()) {
+            int status = contributedType(handlerClass, false) == Void.class ? 204 : 200;
+            byStatus.put(status, inferredResponse(handlerClass, status));
+        }
 
         applyContributorResponses(byStatus, handlerClass, declaredStatuses);
         for (OpenApiContributor contributor : contributors) {
@@ -317,7 +328,8 @@ public final class OpenApiBuilder {
         Map<String, Object> media = new LinkedHashMap<>();
         media.put("schema", schema);
         if (!content.example().isEmpty()) media.put("example", content.example());
-        response.put("content", Map.of(mediaTypeOf(producedBy(handlerClass)), media));
+        ContentType type = status >= 400 && content.schema() == Void.class ? ContentType.PROBLEM_JSON : producedBy(handlerClass);
+        response.put("content", Map.of(mediaTypeOf(type), media));
         return response;
     }
 
@@ -335,9 +347,9 @@ public final class OpenApiBuilder {
     }
 
     /** A route that documents nothing still answers something: describe what it returns. */
-    private Map<String, Object> inferredResponse(Class<?> handlerClass) {
-        Map<String, Object> response = new LinkedHashMap<>(Map.of("description", reasonFor(200)));
+    private Map<String, Object> inferredResponse(Class<?> handlerClass, int status) {
         Map<String, Object> schema = returnSchema(handlerClass);
+        Map<String, Object> response = new LinkedHashMap<>(Map.of("description", reasonFor(status)));
         if (schema != null) {
             response.put("content", Map.of(mediaTypeOf(producedBy(handlerClass)), Map.of("schema", schema)));
         }
@@ -472,8 +484,8 @@ public final class OpenApiBuilder {
         if (!response.containsKey("description")) response.put("description", reasonFor(status));
         // A status a contributor added is a failure Flash answers in its own shape.
         if (status >= 400 && !response.containsKey("content")) {
-            response.put("content", Map.of(mediaTypeOf(ContentType.JSON), Map.of("schema", errorSchema())));
-        }   // Flash answers a failure in JSON whatever the route produces
+            response.put("content", Map.of(mediaTypeOf(ContentType.PROBLEM_JSON), Map.of("schema", errorSchema())));
+        }   // Flash answers a failure as a problem whatever the route produces
     }
 
     private void applyContributorSecurity(Map<String, Object> operation, Class<?> handlerClass) {
@@ -568,8 +580,7 @@ public final class OpenApiBuilder {
     }
 
     private static String mediaTypeOf(ContentType type) {
-        byte[] bytes = type.getBytes();
-        return bytes.length == 0 ? "application/octet-stream" : new String(bytes, StandardCharsets.UTF_8);
+        return type == ContentType.NONE ? "application/octet-stream" : type.value();
     }
 
     private static String normalizePath(String path) {

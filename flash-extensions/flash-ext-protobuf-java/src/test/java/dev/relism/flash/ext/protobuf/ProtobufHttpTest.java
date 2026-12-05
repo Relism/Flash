@@ -59,6 +59,6 @@ class ProtobufHttpTest {
 
     private static HttpResponse<byte[]> post(byte[] body) throws Exception {
         return app.client().send(HttpRequest.newBuilder(URI.create(app.baseUri() + "/echo"))
-                .POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofByteArray());
+                .header("Content-Type", "application/protobuf").POST(HttpRequest.BodyPublishers.ofByteArray(body)).build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 }

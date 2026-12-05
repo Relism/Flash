@@ -48,17 +48,27 @@ At boot, in `onInit`:
 At request time:
 
 1. The binder's reader, or else `decoder.decode(request)`, produces `I`. A decoder reads
-   `request.body().bytes()` by default; a codec may override it to parse from the stream.
+   `request.body().bytes()` by default; a codec may override it to parse from the stream. A body
+   is read only when the type and subtype of its `Content-Type` are the input codec's, case and
+   parameters ignored (`application/json; charset=utf-8` is JSON); any other, or a body with none,
+   is a `415`. A request with no body and no `Content-Type` gives `handle` a `null` input.
 2. `handle(request, response, input)` runs. The decoder's failure is a normal exception: a codec
    raises `HttpException.badRequest` for a malformed body, and a validation engine's check a
    `ValidationException` (422) for a value that breaks a rule. Neither reaches your method.
-3. The answer is written, unless `null`.
+3. The answer is written, unless `null`. When `O` is `Void` and the status is still `200`, it
+   becomes `204`; a status the handler set stays.
 
 ### Answers that are not encoded
 
 When `O` is `Void`, `byte[]`, a `Response` or a `CharSequence`, the value is returned as it is and
 no codec writes it. This lets a typed handler answer with a prebuilt `Response`, and lets `Void`
 mean no body. A `null` answer is also returned as it is.
+
+### In the published document
+
+With flash-ext-openapi installed, a handler with a body also documents `400` (the codec cannot
+read it), `415` (another media type) and, when a `Check` looks at `I`, `422`, each as a problem. A
+`Void` output is documented as `204`.
 
 ### Inputs that are not the body
 

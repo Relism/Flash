@@ -75,7 +75,7 @@ class AlongsideJakartaTest {
 
     private static HttpResponse<byte[]> word(String text) throws Exception {
         return app.client().send(HttpRequest.newBuilder(URI.create(app.baseUri() + "/words"))
-                .POST(HttpRequest.BodyPublishers.ofByteArray(StringValue.of(text).toByteArray())).build(),
+                .header("Content-Type", "application/protobuf").POST(HttpRequest.BodyPublishers.ofByteArray(StringValue.of(text).toByteArray())).build(),
                 HttpResponse.BodyHandlers.ofByteArray());
     }
 

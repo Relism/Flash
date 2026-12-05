@@ -367,13 +367,41 @@ class OpenApiBuilderTest {
         Map<String, Object> responses = cast(get.get("responses"));
         Map<String, Object> forbidden = cast(responses.get("403"));
         Map<String, Object> content = cast(forbidden.get("content"));
-        Map<String, Object> json = cast(content.get("application/json"));
+        Map<String, Object> json = cast(content.get("application/problem+json"));
         Map<String, Object> schema = cast(json.get("schema"));
         Map<String, Object> components = cast(spec.get("components"));
         Map<String, Object> schemas = cast(components.get("schemas"));
+        Map<String, Object> problem = cast(schemas.get("Problem"));
 
-        assertEquals("#/components/schemas/Error", schema.get("$ref"));
-        assertTrue(schemas.containsKey("Error"));
+        assertEquals("#/components/schemas/Problem", schema.get("$ref"));
+        assertEquals(java.util.Set.of("type", "title", "status", "detail", "instance", "errors"),
+                ((Map<?, ?>) problem.get("properties")).keySet());
+    }
+
+    static class Problem {
+        public String code;
+    }
+
+    @GET("/problems")
+    @APIResponse(responseCode = "200", content = @Content)
+    static final class ProblemHandler extends RequestHandler {
+        @Override public Problem handle(Request request, Response response) { return null; }
+    }
+
+    @Test
+    void an_app_type_named_like_the_failure_shape_gets_another_name() {
+        OpenApiBuilder b = new OpenApiBuilder();
+        b.addOperation(routeOf(ProblemHandler.class), null, ProblemHandler.class);
+        b.addOperation(routeOf(SecureHandler.class), SecureHandler.class.getAnnotation(ApiOperation.class), SecureHandler.class);
+
+        Map<String, Object> spec = b.build();
+        Map<String, Object> components = cast(spec.get("components"));
+        Map<String, Object> schemas = cast(components.get("schemas"));
+        Map<String, Object> flash = cast(schemas.get("Problem"));
+        Map<String, Object> app = cast(schemas.get("Problem2"));
+
+        assertTrue(((Map<?, ?>) flash.get("properties")).containsKey("status"));
+        assertEquals(java.util.Set.of("code"), ((Map<?, ?>) app.get("properties")).keySet());
     }
 
     @Test
