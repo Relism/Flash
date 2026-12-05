@@ -134,7 +134,7 @@ public abstract class JdbcRepository<T, ID> extends Repository<T, ID> {
     }
 
     protected <R> Optional<R> queryOne(String sql, SqlMapper<R> mapper, Object... args) {
-        List<R> rows = query(sql, mapper, 0, args);
+        List<R> rows = query(sql, mapper, 1, args);
         return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
     }
 

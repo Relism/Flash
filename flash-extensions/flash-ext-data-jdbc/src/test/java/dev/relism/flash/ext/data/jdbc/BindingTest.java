@@ -43,6 +43,10 @@ class BindingTest {
         }
 
         List<Blob> unnamed() { return roQuery(() -> queryMany("select * from blob where name is null")); }
+
+        Optional<String> firstName(SqlMapper<String> mapper) {
+            return roQuery(() -> queryOne("select name from blob where name is not null order by name", mapper));
+        }
     }
 
     @Test
@@ -68,5 +72,9 @@ class BindingTest {
         assertEquals(List.of("early"), blobs.before(noon));
         assertNull(blobs.unnamed().getFirst().name());
         assertTrue(blobs.named("none").isEmpty());
+
+        int[] mapped = {0};
+        assertEquals(Optional.of("early"), blobs.firstName(rs -> { mapped[0]++; return rs.getString(1); }));
+        assertEquals(1, mapped[0], "queryOne maps the first row only");
     }
 }
