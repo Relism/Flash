@@ -1,5 +1,33 @@
 # Changelog
 
+## [5.0.0](https://github.com/Relism/Flash/compare/v4.1.0...v5.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** onError and onNotFound per app and mount; Vite serves index.html and public files as the not-found handler of its mount instead of a /** route
+* **core:** errors are RFC 9457 problems; HttpException.type and member add the type and extension members, the {"error","status"} body is removed
+* **core:** the middleware chain encloses the exchange, streams and duplex included; Exchange.Around, around(), deferred() and a public execute() are removed, Router.compile(Next) is fallback() plus compile()
+* **ext-serde:** a body whose Content-Type is not the codec's is refused with 415, a Void output answers 204; Check.of takes the codec
+* **ext-validation:** violations carry RFC 6901 pointers named as the codec writes them; Violation.path is pointer
+* **ext-data-jdbc:** parameters bind as varargs; SqlBinder is removed
+
+### Features
+
+* **core:** errors are RFC 9457 problems; HttpException.type and member add the type and extension members, the {"error","status"} body is removed ([28f1493](https://github.com/Relism/Flash/commit/28f149323ef09937eafe50c59e552b667f41e7f0))
+* **core:** onError and onNotFound per app and mount; Vite serves index.html and public files as the not-found handler of its mount instead of a /** route ([28f1493](https://github.com/Relism/Flash/commit/28f149323ef09937eafe50c59e552b667f41e7f0))
+* **core:** Response.attachment writes Content-Disposition with an RFC 8187 filename* ([28f1493](https://github.com/Relism/Flash/commit/28f149323ef09937eafe50c59e552b667f41e7f0))
+* **core:** the middleware chain encloses the exchange, streams and duplex included; Exchange.Around, around(), deferred() and a public execute() are removed, Router.compile(Next) is fallback() plus compile() ([28f1493](https://github.com/Relism/Flash/commit/28f149323ef09937eafe50c59e552b667f41e7f0))
+* **ext-data-jdbc:** parameters bind as varargs; SqlBinder is removed ([28f1493](https://github.com/Relism/Flash/commit/28f149323ef09937eafe50c59e552b667f41e7f0))
+* **ext-openapi:** failures are the Problem schema, with 204, 415 and 422 documented where serde answers them ([28f1493](https://github.com/Relism/Flash/commit/28f149323ef09937eafe50c59e552b667f41e7f0))
+* **ext-serde:** a body whose Content-Type is not the codec's is refused with 415, a Void output answers 204; Check.of takes the codec ([28f1493](https://github.com/Relism/Flash/commit/28f149323ef09937eafe50c59e552b667f41e7f0))
+* **ext-validation:** violations carry RFC 6901 pointers named as the codec writes them; Violation.path is pointer ([28f1493](https://github.com/Relism/Flash/commit/28f149323ef09937eafe50c59e552b667f41e7f0))
+
+
+### Bug Fixes
+
+* **ext-openapi:** an application type named Problem no longer replaces the failure schema ([28f1493](https://github.com/Relism/Flash/commit/28f149323ef09937eafe50c59e552b667f41e7f0))
+
 ## [4.1.0](https://github.com/Relism/Flash/compare/v4.0.0...v4.1.0) (2026-11-22)
 
 
