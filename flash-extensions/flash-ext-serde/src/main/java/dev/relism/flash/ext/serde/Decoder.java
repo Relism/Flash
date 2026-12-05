@@ -25,7 +25,7 @@ public interface Decoder {
         Decoder decoder = codec.decoder(type);
         Consumer<Object> checks = null;
         for (Check check : services.all(Check.class)) {
-            Consumer<Object> one = check.of(type);
+            Consumer<Object> one = check.of(type, codec);
             if (one != null) checks = checks == null ? one : checks.andThen(one);
         }
         if (checks == null) return decoder;

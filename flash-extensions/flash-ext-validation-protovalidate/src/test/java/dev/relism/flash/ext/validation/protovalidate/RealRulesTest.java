@@ -60,8 +60,8 @@ class RealRulesTest {
                         .build()));
 
         assertEquals(422, failure.status());
-        assertEquals(List.of("age", "email", "tags"),
-                failure.violations().stream().map(ValidationException.Violation::path).sorted().toList());
+        assertEquals(List.of("/age", "/email", "/tags"),
+                failure.violations().stream().map(ValidationException.Violation::pointer).sorted().toList());
     }
 
     @Test

@@ -163,7 +163,7 @@ class AppTest {
         HttpResponse<String> refused = get("/private");
         assertEquals(401, refused.statusCode());
         assertEquals("Bearer", refused.headers().firstValue("WWW-Authenticate").orElse(null));
-        assertEquals("{\"error\":\"Unauthorized\",\"status\":401}", refused.body());
+        assertEquals("{\"title\":\"Unauthorized\",\"status\":401}", refused.body());
     }
 
     @Test
@@ -224,55 +224,66 @@ class AppTest {
     }
 
     @Test
-    void middlewareCanFinishTheSseHandshakeBeforeTheStreamStarts() throws Exception {
-        Middleware after = (exchange, next) -> {
+    void headersAMiddlewareSetsBeforeNextReachTheSseHandshake() throws Exception {
+        Middleware before = (exchange, next) -> {
+            exchange.response().header("X-Before", "middleware");
             next.handle(exchange);
-            exchange.response().header("X-After", "middleware");
         };
         start(App.create().get("/events", new SseHandler() {
             @Override protected void handle(Request request, SseStream stream) throws Exception {
                 stream.send("ready");
             }
-        }, after));
+        }, before));
 
         HttpResponse<String> response = get("/events");
-        assertEquals("middleware", response.headers().firstValue("X-After").orElse(null));
+        assertEquals("middleware", response.headers().firstValue("X-Before").orElse(null));
         assertEquals("data: ready\n\n", response.body());
     }
 
     @Test
-    void middlewareCanEncloseTheDeferredHandlerOutermostFirst() throws Exception {
+    void middlewareEnclosesTheWholeStreamOutermostFirst() throws Exception {
         List<String> order = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
         Middleware outer = (exchange, next) -> {
-            next.handle(exchange);
-            exchange.around(deferred -> { order.add("outer"); deferred.call(); });
+            order.add("outer");
+            try { next.handle(exchange); } finally { order.add("/outer"); done.countDown(); }
         };
         Middleware inner = (exchange, next) -> {
-            next.handle(exchange);
-            exchange.around(deferred -> { order.add("inner"); deferred.call(); });
+            order.add("inner");
+            try { next.handle(exchange); } finally { order.add("/inner"); }
         };
         start(App.create().get("/events", new SseHandler() {
             @Override protected void handle(Request request, SseStream stream) throws Exception {
                 stream.send(String.join(",", order));
+                order.add("stream");
             }
         }, outer, inner));
 
         assertEquals("data: outer,inner\n\n", get("/events").body());
+        assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        assertEquals(List.of("outer", "inner", "stream", "/inner", "/outer"), order);
     }
 
     @Test
-    void anAnsweredFailureFailsTheScopesAroundTheHandlerButNotTheExchange() throws Exception {
+    void aMiddlewareThatAnswersWithAStreamWithoutTheHandlerStillSendsIt() throws Exception {
+        start(App.create().get("/events", (req, res) -> "handler", (exchange, next) ->
+                exchange.answer(exchange.response().streaming(out -> out.write("from middleware".getBytes())))));
+
+        HttpResponse<String> response = get("/events");
+        assertEquals(200, response.statusCode());
+        assertEquals("from middleware", response.body());
+    }
+
+    @Test
+    void anAnsweredFailureFailsTheMiddlewareAroundTheHandlerButNotTheExchange() throws Exception {
         List<Throwable> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
         Middleware scope = (exchange, next) -> {
-            next.handle(exchange);
-            exchange.around(deferred -> {
-                try {
-                    deferred.call();
-                } catch (AnsweredFailure answered) {
-                    seen.add(answered);
-                    throw answered;
-                }
-            });
+            try {
+                next.handle(exchange);
+            } catch (AnsweredFailure answered) {
+                seen.add(answered);
+                throw answered;
+            }
         };
         start(App.create().get("/events", new SseHandler() {
             @Override protected void handle(Request request, SseStream stream) throws Exception {
@@ -298,7 +309,7 @@ class AppTest {
 
         HttpResponse<String> refused = get("/events");
         assertEquals(400, refused.statusCode());
-        assertEquals("{\"error\":\"limit is required\",\"status\":400}", refused.body());
+        assertEquals("{\"title\":\"Bad Request\",\"status\":400,\"detail\":\"limit is required\"}", refused.body());
         assertEquals("data: ok\n\n", get("/events?limit=1").body());
     }
 

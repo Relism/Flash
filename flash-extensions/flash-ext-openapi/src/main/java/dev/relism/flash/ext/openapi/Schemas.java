@@ -112,7 +112,7 @@ final class Schemas {
         String base = schemaName(type);
         String name = base;
         int i = 2;
-        while (docs.containsKey(name)) name = base + i++;
+        while (docs.containsKey(name) || name.equals(OpenApiBuilder.ERROR_SCHEMA)) name = base + i++;
         names.put(type, name);
         docs.put(name, Map.of());   // taken now: a type met while building this one gets another name
 

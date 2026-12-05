@@ -16,6 +16,8 @@ import dev.relism.flash.http.RequestHandler;
 import dev.relism.flash.http.Response;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class HandlerHierarchyTest {
@@ -38,47 +40,48 @@ class HandlerHierarchyTest {
         Response response = new Response(200, ContentType.TEXT_PLAIN);
         Exchange exchange = new Exchange().reset(null, response, null);
 
-        RequestHandler.of((request, current) -> "answer").prepare(exchange);
+        RequestHandler.of((request, current) -> "answer").serve(exchange);
 
         assertSame(response, exchange.response());
         assertArrayEquals("answer".getBytes(StandardCharsets.UTF_8), response.getBody());
 
         Response replacement = new Response(201, ContentType.NONE);
         RequestHandler.of((request, current) -> replacement)
-                .prepare(exchange.reset(null, response, null));
+                .serve(exchange.reset(null, response, null));
         assertSame(replacement, exchange.response());
     }
 
     @Test
-    void duplexExecutionWaitsUntilPreparationHasFinished() throws Exception {
+    void servingPreparesTheHandshakeThenRunsTheProtocolOnTheBoundTransport() throws Exception {
         MemoryDuplex transport = new MemoryDuplex();
         ProbeDuplex handler = new ProbeDuplex();
         Response response = new Response(200, ContentType.NONE);
         Exchange exchange = new Exchange().reset(null, response, transport);
 
-        handler.prepare(exchange);
+        handler.serve(exchange);
 
-        assertTrue(handler.prepared);
-        assertFalse(handler.executed);
-        exchange.execute();
-        assertTrue(handler.executed);
+        assertEquals("prepare,handle", String.join(",", handler.steps));
         assertSame(response, transport.boundResponse());
         assertTrue(transport.protocolSwitched());
         assertEquals("handled", transport.output.toString(StandardCharsets.UTF_8));
     }
 
     @Test
-    void recoveryCancelsAPreparedDuplexProtocol() throws Exception {
+    void recoveryAnswersTheFailureWithoutRunningTheProtocolAgain() throws Exception {
         MemoryDuplex transport = new MemoryDuplex();
-        ProbeDuplex handler = new ProbeDuplex();
         Response response = new Response(200, ContentType.TEXT_PLAIN);
         Exchange exchange = new Exchange().reset(null, response, transport);
+        ProbeDuplex refusing = new ProbeDuplex() {
+            @Override protected void handle(Request request, Response response, Duplex duplex) {
+                steps.add("handle");
+                throw new IllegalStateException("refused before writing");
+            }
+        };
 
-        handler.prepare(exchange);
+        assertThrows(IllegalStateException.class, () -> refusing.serve(exchange));
         exchange.recover("fallback");
-        exchange.execute();
 
-        assertFalse(handler.executed);
+        assertEquals("prepare,handle", String.join(",", refusing.steps));
         assertArrayEquals("fallback".getBytes(StandardCharsets.UTF_8), response.getBody());
     }
 
@@ -87,8 +90,7 @@ class HandlerHierarchyTest {
         MemoryDuplex transport = new MemoryDuplex();
         Exchange exchange = new Exchange().reset(null, new Response(200, ContentType.NONE), transport);
 
-        new DefaultDuplex().prepare(exchange);
-        exchange.execute();
+        new DefaultDuplex().serve(exchange);
 
         assertFalse(transport.protocolSwitched());
     }
@@ -107,12 +109,11 @@ class HandlerHierarchyTest {
         }
     }
 
-    private static final class ProbeDuplex extends DuplexHandler {
-        boolean prepared;
-        boolean executed;
+    private static class ProbeDuplex extends DuplexHandler {
+        final List<String> steps = new ArrayList<>();
 
         @Override protected void prepare(Request request, Response response) {
-            prepared = true;
+            steps.add("prepare");
         }
 
         @Override protected boolean switchesProtocol(Request request) {
@@ -120,7 +121,7 @@ class HandlerHierarchyTest {
         }
 
         @Override protected void handle(Request request, Response response, Duplex duplex) throws Exception {
-            executed = true;
+            steps.add("handle");
             duplex.write("handled".getBytes(StandardCharsets.UTF_8));
         }
     }

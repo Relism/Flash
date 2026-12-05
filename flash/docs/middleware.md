@@ -9,8 +9,8 @@ public interface Middleware {
 }
 ```
 
-A middleware runs around the handler's preparation. Call `next.handle(exchange)` to continue, or
-return without calling it to answer yourself. Throw an `HttpException` to refuse.
+A middleware runs around the whole exchange. Call `next.handle(exchange)` to continue, or return
+without calling it to answer yourself. Throw an `HttpException` to refuse.
 
 ```java
 Middleware auth = (exchange, next) -> {
@@ -25,41 +25,39 @@ Middleware timing = (exchange, next) -> {
 };
 ```
 
-`Exchange` gives `request()` and `response()`. After `next` returns the handler's response is
-prepared but not sent, so headers and status can still change. Once a streaming response or duplex
-protocol has written its first bytes, `Response` is committed and further changes throw
-`IllegalStateException`.
+`Exchange` gives `request()` and `response()`. A fixed response is written after the chain has
+returned, so after `next` its headers and status can still change.
 
-### Deferred work
+### Streams and duplex protocols
 
-A duplex handler (SSE, gRPC, WebSocket) and a `Response.streaming` body run after the chain has
-returned, so whatever a middleware set up around `next` is gone by then. `exchange.deferred()` says
-whether such work is left, and `exchange.around(scope)` encloses it:
+A duplex handler (SSE, gRPC, WebSocket) and a `Response.streaming` body run at the end of the chain,
+right after the handler: when `next` returns, the exchange is over. A middleware that answers with a
+stream without calling `next` has it run when that middleware returns. Whatever a middleware sets up
+around `next`, a thread-local, a transaction, a lock, holds for the whole stream and is released
+once:
 
 ```java
 Middleware tenant = (exchange, next) -> {
     Tenant.set(exchange.request().header("X-Tenant"));
     try { next.handle(exchange); } finally { Tenant.clear(); }
-    if (exchange.deferred()) exchange.around(deferred -> {
-        Tenant.set(exchange.request().header("X-Tenant"));
-        try { deferred.call(); } finally { Tenant.clear(); }
-    });
 };
 ```
 
-Scopes registered by several middleware nest in chain order: the outermost middleware's scope is
-outermost. An error answer discards them.
+Status and headers precede the body (RFC 9110), so once a stream has written its first bytes the
+`Response` is committed and changing it throws `IllegalStateException`; set headers before `next`.
+An exception the stream throws passes through the middleware like any other.
 
 A duplex handler that reports a failure to its peer in its own protocol (gRPC trailers) throws
-`AnsweredFailure` with the cause: the scopes see the work fail, then the exchange drops it, since the
-peer already has its answer.
+`AnsweredFailure` with the cause: the middleware sees the work fail, a transaction rolls back, and
+the outermost app then drops it, since the peer already has its answer. From an embedded app it
+goes on through the middleware of the app around it.
 
 ### Where middleware attaches
 
 | Call | Applies to |
 |---|---|
-| `app.use(m)` | Every route of the app, and 404/405 answers |
-| `mount(prefix, ...)` with `use(m)` inside | Routes of that mount |
+| `app.use(m)` | Every route of the app, and the 404/405 answers of the app |
+| `mount(prefix, ...)` with `use(m)` inside | Routes of that mount, and its 404/405 answers when it declares `onError` or `onNotFound` ([errors.md](errors.md#scopes)) |
 | `app.get(path, handler, m1, m2)` | That route |
 | a `RouteHook` | Routes it chooses, usually from handler annotations |
 
@@ -107,7 +105,7 @@ Flash builds the route without any wrapper.
 | | Middleware | ExchangeInterceptor |
 |---|---|---|
 | Sees exceptions | Yes, can catch them | No, already converted to a response |
-| Runs for 404 and 405 | Only app level middleware | Through `wrapFallback` |
+| Runs for 404 and 405 | The middleware of the app or mount that answers the miss | Through `wrapFallback` |
 | Knows the route | No | Yes, receives `Route` |
 | Meant for | Application behavior | Metrics, tracing, logging |
 

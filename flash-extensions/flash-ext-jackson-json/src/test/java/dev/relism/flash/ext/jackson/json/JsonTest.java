@@ -87,7 +87,7 @@ class JsonTest {
                 new FastPathViews.StringByteView("/json"),
                 null,
                 new FastPathViews.StringByteView("HTTP/1.1"),
-                new Http1HeaderMap()
+                typed()
         );
         return new Request(line, body);
     }
@@ -102,5 +102,12 @@ class JsonTest {
             this.id = id;
             this.name = name;
         }
+    }
+
+    private static Http1HeaderMap typed() {
+        byte[] line = "Content-Type: application/json\r\n".getBytes(StandardCharsets.US_ASCII);
+        Http1HeaderMap headers = new Http1HeaderMap();
+        headers.reset(line, 0, line.length);
+        return headers;
     }
 }

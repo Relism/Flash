@@ -5,6 +5,7 @@ import dev.relism.flash.Module;
 import dev.relism.flash.ServerConfig;
 import dev.relism.flash.http.RequestHandler;
 import dev.relism.flash.http.HttpException;
+import dev.relism.flash.http.HttpMethod;
 import dev.relism.flash.http.Request;
 import dev.relism.flash.http.Response;
 import dev.relism.flash.http.StaticFiles;
@@ -62,7 +63,8 @@ public final class ViteModule implements Module {
     @Override
     public void install(App app) {
         Frontend frontend = new Frontend(root, devPort, basePath, navigationOnly);
-        app.add(Frontend.class, frontend).get("/".equals(basePath) ? "/**" : basePath + "/**", frontend);
+        // not a /** route, which would take the misses of every mount inside it
+        app.add(Frontend.class, frontend).mount(basePath, web -> web.get("/assets/**", frontend::asset).onNotFound(frontend));
     }
 
     /** The build from memory, or, in dev, Vite's dev server for as long as the app runs. */
@@ -101,16 +103,24 @@ public final class ViteModule implements Module {
         }
 
         /**
-         * The file at the request's path. A path that is none gets {@code index.html} when a browser
-         * navigates to it, so the client-side router takes it; anything else, an API call or a
-         * missing script, gets the app's own 404. In dev Vite answers the browser, so nothing is here.
+         * The file at the request's path, for a {@code GET} or {@code HEAD} no route takes. A path
+         * that is none gets {@code index.html} when a browser navigates to it, so the client-side
+         * router takes it; anything else, an API call or a missing script, gets the app's own 404. In
+         * dev Vite answers the browser, so nothing is here.
          */
         @Override
         protected Object handle(Request req, Response res) {
-            if (files == null) throw HttpException.notFound(req.path());
+            HttpMethod method = req.method();
+            if (files == null || method != HttpMethod.GET && method != HttpMethod.HEAD) throw HttpException.notFound(req.path());
             if (files.serve(req.path(), req, res)) return null;
             if (navigationOnly && !navigation(req)) throw HttpException.notFound(req.path());
             files.serve(basePath, req, res);
+            return null;
+        }
+
+        /** A built file is there or it is a 404: a page in place of a script would only fail later. */
+        Object asset(Request req, Response res) {
+            if (files == null || !files.serve(req.path(), req, res)) throw HttpException.notFound(req.path());
             return null;
         }
 

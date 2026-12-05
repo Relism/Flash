@@ -53,11 +53,26 @@ class ViteModuleTest {
         nested.get("/app").expectStatus(200).expectBodyContains("spa");
     }
 
-    /** Opted out of the navigation check, every GET that is no file gets the page, as nginx's try_files would. */
     @Test
     void withoutTheNavigationCheckEveryMissGetsTheIndex() {
         everything.request().header("Accept", "application/json").get("/api/nope").expectStatus(200).expectBodyContains("spa");
-        everything.get("/assets/missing.js").expectStatus(200).expectBodyContains("spa");
+        everything.request().header("Accept", NAVIGATION).get("/assets/missing.js").expectStatus(404);
+    }
+
+    @RegisterExtension
+    static final FlashTest beside = FlashTest.of(() -> App.create()
+            .onError((failure, req, res) -> res.status(599).body("root"))
+            .install(new ViteModule())
+            .mount("/api", api -> api.onNotFound((req, res) -> res.status(404).body("no api")).get("/items", (req, res) -> "items")))
+            .config(c -> c.dev(false));
+
+    @Test
+    void theFrontendAnswersOnlyTheMissesNoMountClaims() {
+        beside.request().header("Accept", NAVIGATION).get("/api/nope").expectStatus(404).expectBodyContains("no api");
+        beside.request().header("Accept", NAVIGATION).get("/settings").expectStatus(200).expectBodyContains("spa");
+        beside.get("/api/items").expectStatus(200).expectBodyContains("items");
+        beside.request().post("/settings").expectStatus(599).expectBodyContains("root");
+        beside.get("/assets/missing.js").expectStatus(599);
     }
 
     @Test

@@ -41,6 +41,7 @@ committed.
 | `header(PreEncodedHeader)` | A header encoded once, for example a `static final` constant |
 | `type(ContentType)` | Pre-encoded media type. `ContentType.NONE` removes the `Content-Type` line |
 | `type(String)`, `type(byte[])` | Any media type. A `byte[]` is kept, not copied |
+| `attachment(filename)` | `Content-Disposition: attachment` (RFC 6266) with `filename*` in UTF-8 (RFC 8187) and `filename` as ASCII, `_` standing for a character outside printable ASCII, `"`, `\` and `%`. The content type is unchanged |
 
 A name must be a token and a value visible ASCII, spaces and tabs (RFC 9110). Anything else throws
 `IllegalArgumentException`, from `header`, `type(String)`, `type(byte[])`, `trailer` and the

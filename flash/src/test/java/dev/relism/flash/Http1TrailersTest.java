@@ -79,11 +79,13 @@ class Http1TrailersTest {
   }
 
   @Test
-  void middlewareSetsHeadersAfterTheHandlerAndAFailureBeforeWritingIsAnErrorResponse() throws Exception {
+  void aStreamIsOverWhenNextReturnsAndAFailureBeforeWritingIsAnErrorResponse() throws Exception {
     App app = App.create();
     app.use((exchange, next) -> {
+      exchange.response().header("X-Before", "set before the handler");
       next.handle(exchange);
-      exchange.response().header("X-After", "set once the handler returned");
+      // a fixed answer is written after the chain; a stream has been sent by now
+      if (!exchange.response().isCommitted()) exchange.response().header("X-After", "set once the handler returned");
     });
     app.get("/stream", (request, response) -> response.streaming(out -> out.write('x')));
     app.get("/fixed", (request, response) -> "x");
@@ -97,7 +99,8 @@ class Http1TrailersTest {
           HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/stream")).build(),
           HttpResponse.BodyHandlers.ofString());
       assertEquals("x", streamed.body());
-      assertEquals("set once the handler returned", streamed.headers().firstValue("X-After").orElse(null));
+      assertEquals("set before the handler", streamed.headers().firstValue("X-Before").orElse(null));
+      assertTrue(streamed.headers().firstValue("X-After").isEmpty());
 
       HttpResponse<String> fixed = client.send(
           HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/fixed")).build(),

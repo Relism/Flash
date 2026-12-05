@@ -54,7 +54,8 @@ public class RouterBenchmark {
     router.add(HttpMethod.GET, "/users/{id}/posts/{postId}", h);
     router.add(HttpMethod.POST, "/users", h);
     router.add(HttpMethod.GET, "/api/v1/products/{category}/{id}", h);
-    router.compile(Errors.notFound(false)::prepare);
+    router.fallback("", Errors.notFound(false)::serve);
+    router.compile();
     scratch = router.newScratch();
 
     staticRequest = mockRequest(HttpMethod.GET, "/health");

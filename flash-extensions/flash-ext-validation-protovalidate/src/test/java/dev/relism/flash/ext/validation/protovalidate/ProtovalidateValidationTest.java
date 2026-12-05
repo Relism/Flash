@@ -31,7 +31,7 @@ class ProtovalidateValidationTest {
                 () -> new ProtovalidateValidation(validator).verify(StringValue.of("bad")));
 
         assertEquals(422, failure.status());
-        assertEquals("users[2].email", failure.violations().getFirst().path());
+        assertEquals("/users/2/email", failure.violations().getFirst().pointer());
         assertEquals("must be an email", failure.violations().getFirst().message());
     }
 

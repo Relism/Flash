@@ -1,6 +1,5 @@
 package dev.relism.flash;
 
-import dev.relism.flash.http.Exchange;
 import dev.relism.flash.http.Handler;
 import dev.relism.flash.http.HttpException;
 import dev.relism.flash.http.HttpMethod;
@@ -28,8 +27,12 @@ import dev.relism.flash.websocket.WebSocketHandler;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
@@ -57,6 +60,8 @@ public final class App {
     private final App parent;
     private final String prefix;
     private final List<Middleware> middleware = new ArrayList<>();
+    private ErrorHandler errors;
+    private Handler notFound;
 
     private App(Shared shared, App parent, String prefix) {
         this.shared = shared;
@@ -210,21 +215,35 @@ public final class App {
         return this;
     }
 
+    /** How failures under this app or mount are answered, its misses included. */
     public App onError(ErrorHandler handler) {
-        shared.errors = handler;
+        errors = Objects.requireNonNull(handler, "handler");
+        scope();
         return this;
     }
 
+    /** What answers a request under this app or mount that no route takes. */
     public App onNotFound(RequestAction handler) {
-        shared.notFound = RequestHandler.of(handler);
+        return onNotFound(RequestHandler.of(Objects.requireNonNull(handler, "handler")));
+    }
+
+    /** {@link #onNotFound(RequestAction)} with a handler that needs the app's services. */
+    public App onNotFound(Handler handler) {
+        notFound = Objects.requireNonNull(handler, "handler");
+        scope();
         return this;
+    }
+
+    private void scope() {
+        if (shared.compiled) throw new IllegalStateException("Errors are declared before the server starts");
+        shared.scopes.add(this);
     }
 
     /** Compiles this app without opening a listener; the caller owns and closes the result. */
     public PreparedApp prepare(ServerConfig config) {
         if (shared.compiled) throw new IllegalStateException("An app is compiled once");
         try {
-            Router router = compile(config, false);
+            Router router = compile(config);
             started();
             return new PreparedApp(router, shared.services);
         } catch (RuntimeException | Error failed) {
@@ -241,10 +260,6 @@ public final class App {
 
     /** Builds every route; {@code config} becomes a service, so what the app builds can read it. */
     Router compile(ServerConfig config) {
-        return compile(config, true);
-    }
-
-    private Router compile(ServerConfig config, boolean executeDeferred) {
         if (shared.compiled) throw new IllegalStateException("An app runs on one server");
         shared.compiled = true;
         boolean dev = config.isDev();
@@ -253,7 +268,7 @@ public final class App {
         services.start();
         List<RouteHook> hooks = services.all(RouteHook.class);
         List<ExchangeInterceptor> interceptors = services.all(ExchangeInterceptor.class);
-        ErrorHandler errors = shared.errors != null ? shared.errors : Errors.handler(dev);
+        ErrorHandler defaultErrors = Errors.handler(dev);
         Router router = new Router();
 
         for (Declared route : shared.routes) {
@@ -275,32 +290,62 @@ public final class App {
             if (!(built instanceof Handler handler))
                 throw new IllegalStateException(label + ": " + built.getClass().getSimpleName() + " is not a Handler");
             handler.initialize(services);
-            Next prepared = MiddlewareGraph.compose(handler::prepare, chain);
-            Next exchange = boundary(prepared, errors, executeDeferred);
+            Next exchange = boundary(MiddlewareGraph.compose(handler::serve, chain), route.scope.errors(defaultErrors));
             if (!interceptors.isEmpty()) exchange = intercept(compiled, exchange, interceptors);
             if (route.any) router.any(route.path, exchange);
             else router.add(route.method, route.path, exchange);
             for (RouteHook hook : hooks) hook.routed(compiled);
         }
 
-        Handler notFound = shared.notFound != null ? shared.notFound : Errors.notFound(dev);
-        notFound.initialize(services);
         // a token no route names is a method this app does not implement, unless a route takes every method
         boolean everyMethod = shared.routes.stream().anyMatch(Declared::any);
-        Next miss = exchange -> {
-            if (exchange.request().method() == null && !everyMethod)
-                throw new HttpException(501, "Unsupported HTTP method");
-            String allow = router.allowed(exchange.request());
-            if (allow != null) throw HttpException.methodNotAllowed(allow);
-            notFound.prepare(exchange);
-        };
-        List<MiddlewareNode> nodes = new ArrayList<>();
-        collect(nodes);
-        Next fallback = boundary(MiddlewareGraph.compose(miss, MiddlewareGraph.order("fallback", nodes)),
-                errors, executeDeferred);
-        if (!interceptors.isEmpty()) fallback = interceptFallback(fallback, interceptors);
-        router.compile(fallback);
+        Map<String, App> owners = new HashMap<>();
+        // at one prefix the innermost mount answers, as it inherits what the mounts around it say
+        for (App scope : shared.scopes) {
+            String key = PathUtils.sanitize(scope.prefix);
+            App other = owners.get(key);
+            if (other == null || other.encloses(scope)) owners.put(key, scope);
+            else if (!scope.encloses(other))
+                throw new IllegalStateException("Two mounts at \"" + scope.prefix + "\" say how failures are answered: one does");
+        }
+        owners.putIfAbsent("/", this);
+        Handler defaultNotFound = Errors.notFound(dev);
+        // with no page of its own, a mount that answers failures answers its misses as a 404 failure
+        Handler refuse = RequestHandler.of((request, response) -> { throw new HttpException(404, "Not Found"); });
+        for (App scope : owners.values()) {
+            Handler notFound = scope.notFound(scope.errors(null) == null ? defaultNotFound : refuse);
+            notFound.initialize(services);
+            Next miss = exchange -> {
+                if (exchange.request().method() == null && !everyMethod)
+                    throw new HttpException(501, "Unsupported HTTP method");
+                String allow = router.allowed(exchange.request());
+                if (allow != null) throw HttpException.methodNotAllowed(allow);
+                notFound.serve(exchange);
+            };
+            List<MiddlewareNode> nodes = new ArrayList<>();
+            scope.collect(nodes);
+            Next fallback = boundary(MiddlewareGraph.compose(miss, MiddlewareGraph.order("fallback " + scope.prefix, nodes)),
+                    scope.errors(defaultErrors));
+            if (!interceptors.isEmpty()) fallback = interceptFallback(fallback, interceptors);
+            router.fallback(scope.prefix, fallback);
+        }
+        router.compile();
         return router;
+    }
+
+    private boolean encloses(App inner) {
+        for (App scope = inner.parent; scope != null; scope = scope.parent) if (scope == this) return true;
+        return false;
+    }
+
+    private ErrorHandler errors(ErrorHandler fallback) {
+        for (App scope = this; scope != null; scope = scope.parent) if (scope.errors != null) return scope.errors;
+        return fallback;
+    }
+
+    private Handler notFound(Handler fallback) {
+        for (App scope = this; scope != null; scope = scope.parent) if (scope.notFound != null) return scope.notFound;
+        return fallback;
     }
 
     void started() {
@@ -333,15 +378,13 @@ public final class App {
         return MiddlewareNode.of(MiddlewareKey.of("flash.inline." + position), middleware);
     }
 
-    private static Next boundary(Next prepared, ErrorHandler errors, boolean executeDeferred) {
+    private static Next boundary(Next prepared, ErrorHandler errors) {
         return exchange -> {
             try {
-                prepared.handle(exchange);
-                if (executeDeferred) exchange.execute();
+                exchange.run(prepared);
             } catch (Exception failure) {
                 if (exchange.response().isCommitted()) throw failure;
                 exchange.recover(Errors.recover(errors, failure, exchange.request(), exchange.response()));
-                if (executeDeferred) exchange.execute();
             }
         };
     }
@@ -391,8 +434,7 @@ public final class App {
         final Services services = new Services();
         final List<Declared> routes = new ArrayList<>();
         final List<Consumer<Services>> onStart = new ArrayList<>();
-        ErrorHandler errors;
-        Handler notFound;
+        final Set<App> scopes = new LinkedHashSet<>();
         boolean compiled;
     }
 }

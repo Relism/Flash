@@ -39,11 +39,12 @@ public abstract sealed class Handler implements Bound permits RequestHandler, Du
     protected void onInit() {}
 
     /**
-     * Prepares one exchange without sending bytes. Middleware surrounds this phase, so it can
-     * still change response status and headers after its {@code next} returns.
+     * Prepares the response, then runs the streaming body or duplex protocol it left: the leaf of
+     * the middleware chain.
      */
-    public final void prepare(Exchange exchange) throws Exception {
+    public final void serve(Exchange exchange) throws Exception {
         prepareExchange(exchange);
+        exchange.execute();
     }
 
     protected abstract void prepareExchange(Exchange exchange) throws Exception;

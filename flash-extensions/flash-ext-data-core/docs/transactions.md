@@ -98,13 +98,14 @@ final class PlaceOrder extends RequestHandler { ... }
 | `NOT_SUPPORTED` | `NOT_SUPPORTED` |
 | `NEVER` | `NOT_SUPPORTED`, and throws `TxException` if a transaction is already active |
 
-A duplex handler (SSE, gRPC) or a `Response.streaming` body runs after the middleware chain: it runs
-in a second transaction with the same definition, which spans the whole stream and holds a connection
-for as long. A gRPC call that ends with an error status rolls it back.
+The transaction spans the whole exchange: a duplex handler (SSE, gRPC, WebSocket) or a
+`Response.streaming` body runs inside it, and it commits when the stream ends, holding a connection
+for as long. A long-lived stream should not be `@Transactional`; it opens its own transactions with
+`Tx`. A gRPC call that ends with an error status rolls it back.
 
 `dontRollbackOn` lists exception types that commit the transaction and are then rethrown. Every other
 exception, including an `HttpException`, rolls it back. `rollbackOn` is not read. The annotation is
 read from the handler class itself.
 
-The transaction covers the handler and the middleware that run after the transactional middleware,
-and commits before the response is written. A `Response.streaming` callback runs after the commit.
+The transaction covers the handler and the middleware that run after the transactional middleware.
+A fixed response is written after the commit.

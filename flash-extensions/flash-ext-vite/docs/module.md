@@ -11,8 +11,9 @@ new ViteModule().root(Path.of("web")).devPort(5173).basePath("/").navigationOnly
 | `basePath(String)` | `/` | Where the frontend is served. Vite's `base` must match |
 | `navigationOnly(boolean)` | `true` | Whether only browser navigations fall back to `index.html`. See [production.md](production.md#fallback) |
 
-The module registers one `GET` route at `basePath/**` (or `/**` for the root). More specific routes
-win over it.
+The module mounts `basePath` with one `GET` route, `assets/**`, and serves the rest as the mount's
+[not-found handler](../../../flash/docs/errors.md#scopes). Every route of the app wins over it, and a
+mount inside `basePath` that declares `onError` or `onNotFound` answers its own misses.
 
 ## Conventions
 

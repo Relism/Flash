@@ -82,21 +82,21 @@ public class AvajeValidation implements Module, Validation {
 
     /**
      * {@code check} rather than {@code validate}: every failure at once, and no exception as a signal.
-     * A collection is checked element by element, each failure's path prefixed with its index.
+     * A collection is checked element by element, each failure's pointer starting with its index.
      */
     @Override
     public void verify(Object value) {
         List<Violation> failures = new ArrayList<>();
         if (value instanceof Collection<?> items) {
             int index = 0;
-            for (Object item : items) check(item, "[" + index++ + "].", failures);
+            for (Object item : items) check(item, List.of(index++), failures);
         } else {
-            check(value, "", failures);
+            check(value, List.of(), failures);
         }
         if (!failures.isEmpty()) throw new ValidationException(failures);
     }
 
-    private void check(Object value, String prefix, List<Violation> failures) {
+    private void check(Object value, List<Object> prefix, List<Violation> failures) {
         if (value == null || unconstrained.contains(value.getClass())) return;
         Set<ConstraintViolation> broken;
         try {
@@ -113,8 +113,28 @@ public class AvajeValidation implements Module, Validation {
             return;
         }
         for (ConstraintViolation violation : broken) {
-            failures.add(new Violation(prefix + violation.path(), violation.message()));
+            failures.add(new Violation(Violation.pointer(segments(prefix, violation.path())), violation.message()));
         }
+    }
+
+    /** {@code prefix} then the segments of Avaje's path, {@code a.b[0].c} or {@code tags[key]}. */
+    private static List<Object> segments(List<Object> prefix, String path) {
+        List<Object> segments = new ArrayList<>(prefix);
+        for (int i = 0, end; i < path.length(); i = end) {
+            char c = path.charAt(i);
+            if (c == '.') {
+                end = i + 1;
+            } else if (c == '[') {
+                end = path.indexOf(']', i);
+                if (end < 0) end = path.length();
+                segments.add(path.substring(i + 1, end++));
+            } else {
+                end = i;
+                while (end < path.length() && path.charAt(end) != '.' && path.charAt(end) != '[') end++;
+                segments.add(path.substring(i, end));
+            }
+        }
+        return segments;
     }
 
     /**

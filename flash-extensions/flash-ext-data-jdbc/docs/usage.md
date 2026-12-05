@@ -59,11 +59,20 @@ must select them. Override `column(property)` when a column is named otherwise:
 | Method | Purpose |
 |---|---|
 | `connection()` | The connection in use: the transaction's, or the `SUPPORTS` scope's |
-| `queryOne(sql, binder)`, `queryOne(sql, binder, mapper)` | One row as `Optional` |
-| `queryMany(sql, binder)` | All rows mapped by `mapRow` |
-| `mutate(sql, binder)` | Execute an update, return the count |
+| `queryOne(sql, args...)`, `queryOne(sql, mapper, args...)` | The first row as `Optional` |
+| `queryMany(sql, args...)`, `queryMany(sql, mapper, args...)` | Every row, mapped by `mapRow` or `mapper` |
+| `mutate(sql, args...)` | Execute an update, return the count |
 
-`SqlBinder` binds parameters on a `PreparedStatement`; `SqlMapper<R>` maps a `ResultSet` row. Call them
+```java
+Optional<User> byEmail(String email) {
+    return roQuery(() -> queryOne("select * from users where email = ?", email));
+}
+int touch(UUID id, Instant at) {
+    return rwQuery(() -> mutate("update users set last_login = ? where id = ?", at, id));
+}
+```
+
+`args` fill the `?` placeholders in order; `SqlMapper<R>` maps a `ResultSet` row. Call them
 from your own repository methods, wrapped in `roQuery` (joins, or runs as `SUPPORTS`) or `rwQuery`
 (joins, or opens a read-write transaction).
 

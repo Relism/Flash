@@ -109,12 +109,13 @@ class GrpcTest {
 
     @Test
     void everyShapeAnswersWithItsMessagesAndAnOkStatus() throws Exception {
-        Middleware after = (exchange, next) -> {
+        // the call runs inside next: what a middleware says in the headers it says before
+        Middleware before = (exchange, next) -> {
+            exchange.response().header("x-before", "middleware");
             next.handle(exchange);
-            exchange.response().header("x-after", "middleware");
         };
         int port = start(App.create()
-                .route(HttpMethod.POST, "/flash.test.Echo/Unary", Unary.class, after)
+                .route(HttpMethod.POST, "/flash.test.Echo/Unary", Unary.class, before)
                 .route(HttpMethod.POST, "/flash.test.Echo/Upload", Upload.class)
                 .route(HttpMethod.POST, "/flash.test.Echo/Watch", Watch.class)
                 .route(HttpMethod.POST, "/flash.test.Echo/Talk", Talk.class));
@@ -122,7 +123,7 @@ class GrpcTest {
         try (H2c client = new H2c(port)) {
             Call unary = client.call(1, "/flash.test.Echo/Unary", text("grpc"));
             assertEquals("application/grpc", unary.headers.get("content-type"));
-            assertEquals("middleware", unary.headers.get("x-after"));
+            assertEquals("middleware", unary.headers.get("x-before"));
             assertEquals(List.of("hello grpc"), unary.messages);
             assertEquals("0", unary.trailers.get("grpc-status"));
 
@@ -158,15 +159,12 @@ class GrpcTest {
     void anAppErrorIsItsStatusInTheTrailersAndAMalformedMessageIsInvalidArgument() throws Exception {
         List<Throwable> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
         Middleware scope = (exchange, next) -> {
-            next.handle(exchange);
-            exchange.around(deferred -> {
-                try {
-                    deferred.call();
-                } catch (Exception failed) {
-                    seen.add(failed.getCause());
-                    throw failed;
-                }
-            });
+            try {
+                next.handle(exchange);
+            } catch (Exception failed) {
+                seen.add(failed.getCause());
+                throw failed;
+            }
         };
         int port = start(App.create().route(HttpMethod.POST, "/flash.test.Echo/Unary", Unary.class, scope));
 

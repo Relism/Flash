@@ -27,19 +27,26 @@ the boot at the handler that decodes it, naming both.
 ```java
 public final class ValidationException extends HttpException {
     public List<Violation> violations();
-    public record Violation(String path, String message) {}
+    public record Violation(String pointer, String message) {
+        public static String pointer(Iterable<?> segments);
+    }
 }
 ```
 
-Status is `422`. The exception message joins every violation as `<path> <message>`, separated by
-`; `, so the default error handler answers:
+Status is `422`, message `The request is invalid`. Each violation is also an entry of the problem's
+`errors` member, so the default error handler answers:
 
 ```json
-{"error": "name must not be blank; age must be greater than or equal to 18", "status": 422}
+{"title": "Unprocessable Entity", "status": 422, "detail": "The request is invalid",
+ "errors": [{"pointer": "/name", "detail": "must not be blank"},
+            {"pointer": "/lines/0/quantity", "detail": "must be greater than or equal to 1"}]}
 ```
 
-An application that wants a structured answer reads `violations()` in a custom
-[error handler](../../../flash/docs/errors.md#custom-handlers).
+`pointer` is an RFC 6901 JSON Pointer into the decoded document, `""` for the whole of it: property
+names, then indexes and keys, with `~` and `/` escaped as `~0` and `~1`. An engine builds it with
+`Violation.pointer(segments)` from its own path. When the value came through a codec, each property
+is renamed as the codec writes it (`Codec.wireName`), so a field mapped as `first_name` is pointed at
+as `/first_name`. A collection checked element by element starts each pointer with the index.
 
 The exception carries every violation the engine reported, in the engine's order, not only the first.
 

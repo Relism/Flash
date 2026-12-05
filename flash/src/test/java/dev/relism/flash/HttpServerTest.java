@@ -155,9 +155,9 @@ class HttpServerTest {
         String req = "GET /api/unknown HTTP/1.1\r\nHost: localhost\r\n\r\n";
         String res = sendRawRequest(req);
         assertTrue(res.startsWith("HTTP/1.1 404 Not Found"));
-        // Prod default: JSON body — no internal details leaked
+        // Prod default: a problem, no internal details leaked
         assertTrue(res.contains("\"status\":404"));
-        assertTrue(res.contains("application/json"));
+        assertTrue(res.contains("application/problem+json"));
     }
 
     @Test
@@ -165,9 +165,9 @@ class HttpServerTest {
         String req = "GET /api/crash HTTP/1.1\r\nHost: localhost\r\n\r\n";
         String res = sendRawRequest(req);
         assertTrue(res.startsWith("HTTP/1.1 500 Internal Server Error"));
-        // Prod default: generic JSON — stack trace not leaked
+        // Prod default: a generic problem, stack trace not leaked
         assertTrue(res.contains("\"status\":500"));
-        assertTrue(res.contains("application/json"));
+        assertTrue(res.contains("application/problem+json"));
     }
 
     @Test

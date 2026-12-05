@@ -273,7 +273,7 @@ class SamlTest {
         post(idp.respond(login.location()), login.cookie()).expectStatus(400).expectBodyContains("status:AuthnFailed");
         idp.rewrite(xml -> xml.replace("urn:oasis:names:tc:SAML:2.0:status:Success", "Your account is locked, call +1 555"));
         login = login("corp");
-        post(idp.respond(login.location()), login.cookie()).expectStatus(400).expectBody("{\"error\":\"Sign-in could not be completed; start again\",\"status\":400}");
+        post(idp.respond(login.location()), login.cookie()).expectStatus(400).expectBody("{\"title\":\"Bad Request\",\"status\":400,\"detail\":\"Sign-in could not be completed; start again\"}");
     }
 
     @Test

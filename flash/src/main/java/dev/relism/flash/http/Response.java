@@ -10,6 +10,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 
 /**
@@ -36,6 +37,8 @@ import java.util.List;
  * after use.
  */
 public class Response {
+  private static final HexFormat HEX = HexFormat.of().withUpperCase();
+
   private int statusCode;
   private byte[] statusBytes; // pre-encoded "200 OK"; null when set via status(int)
   private byte[] body;
@@ -204,8 +207,8 @@ public class Response {
   }
 
   /**
-   * Writes this response as it is produced: {@code body} runs once the handler and every
-   * middleware around it have returned, so all of them can still set the status and headers. These
+   * Writes this response as it is produced: {@code body} runs at the end of the middleware chain,
+   * inside every middleware, or once the middleware that answered it returns. Status and headers
    * leave with the body's first write or flush, and the trailers when it returns. A body that never
    * writes answers like a handler that set no body; one that fails before writing answers with the
    * app's error handler.
@@ -319,6 +322,23 @@ public class Response {
     int valOff = headerRegion.length();
     headerRegion.writeAscii(value);
     return endField(nameOff, valOff);
+  }
+
+  /**
+   * Has the client save the body as {@code filename} (RFC 6266): {@code filename*} carries it in
+   * UTF-8 (RFC 8187), {@code filename} an ASCII stand-in for older clients, with {@code _} for what
+   * it cannot hold. The content type is left as it is.
+   */
+  public Response attachment(String filename) {
+    StringBuilder value = new StringBuilder(48 + filename.length() * 3).append("attachment; filename=\"");
+    filename.codePoints().forEach(c -> value.append(c >= 0x20 && c < 0x7F && c != '"' && c != '\\' && c != '%' ? (char) c : '_'));
+    value.append("\"; filename*=UTF-8''");
+    for (byte b : filename.getBytes(StandardCharsets.UTF_8)) {
+      int c = b & 0xFF;
+      if (c < 0x80 && (Character.isLetterOrDigit(c) || "!#$&+-.^_`|~".indexOf(c) >= 0)) value.append((char) c);
+      else value.append('%').append(HEX.toHexDigits(b));
+    }
+    return header("Content-Disposition", value.toString());
   }
 
   /** Adds a header whose value is {@code value}'s decimal digits, written without a {@code String}; non-negative. */

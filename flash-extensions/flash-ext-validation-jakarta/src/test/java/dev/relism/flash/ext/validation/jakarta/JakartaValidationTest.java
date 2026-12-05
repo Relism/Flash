@@ -20,7 +20,7 @@ class JakartaValidationTest {
 
     record Address(@NotBlank String street) {}
     record CreateUser(@NotBlank @Size(max = 8) String name, @Email String email, @Min(18) int age,
-                      @Valid Address address) {}
+                      @Valid Address address, java.util.List<@NotBlank String> tags) {}
 
     /** Reads the body through the codec, which has the engine check it. */
     public static final class Create extends JsonHandler<CreateUser, String> {
@@ -57,7 +57,8 @@ class JakartaValidationTest {
         app.request().json("{\"name\":\"\",\"email\":\"nope\",\"age\":5,\"address\":{\"street\":\"Main\"}}")
                 .post("/users")
                 .expectStatus(422)
-                .expectHeader("Content-Type", "application/json")
+                .expectHeader("Content-Type", "application/problem+json")
+                .expectBodyContains("\"detail\":\"The request is invalid\"")
                 .expectBodyContains("name")
                 .expectBodyContains("email")
                 .expectBodyContains("age");
@@ -69,7 +70,16 @@ class JakartaValidationTest {
         app.request().json("{\"name\":\"alice\",\"email\":\"a@b.com\",\"age\":30,\"address\":{\"street\":\"\"}}")
                 .post("/users")
                 .expectStatus(422)
-                .expectBodyContains("address.street");
+                .expectBodyContains("{\"pointer\":\"/address/street\",\"detail\":");
+    }
+
+    /** A rule on an element of a container points at that element. */
+    @Test
+    void aBrokenElementOfAListIsPointedAtByIndex() {
+        app.request().json("{\"name\":\"alice\",\"email\":\"a@b.com\",\"age\":30,\"tags\":[\"a\",\"\"]}")
+                .post("/users")
+                .expectStatus(422)
+                .expectBodyContains("\"pointer\":\"/tags/1\"");
     }
 
     @Test
@@ -86,6 +96,6 @@ class JakartaValidationTest {
         app.request().json("[" + valid + "," + valid + "]").post("/users/bulk").expectStatus(200).expectBody("created:2");
         app.request().json("[" + valid + "," + broken + "]").post("/users/bulk")
                 .expectStatus(422)
-                .expectBodyContains("[1].name");
+                .expectBodyContains("\"pointer\":\"/1/name\"");
     }
 }

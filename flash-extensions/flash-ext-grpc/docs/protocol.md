@@ -45,7 +45,7 @@ are HTTP trailers; on gRPC-Web they travel in the body or the headers, as
 | Anything else | `INTERNAL`, no message. Logged as an error, or at debug level when the cause is an I/O error from the transport |
 
 The exception is found by walking the cause chain. After the trailers are written the handler
-throws `AnsweredFailure`, so a scope around it fails too: a `@Transactional` handler rolls back. `Status` lists the 17 gRPC codes, and
+throws `AnsweredFailure`, so the middleware around it sees the call fail: a `@Transactional` handler rolls back. `Status` lists the 17 gRPC codes, and
 `ordinal()` is the wire value.
 
 ```java

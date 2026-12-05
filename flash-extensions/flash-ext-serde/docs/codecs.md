@@ -19,8 +19,8 @@ public interface Codec {
 | `decoder(type)` | Called once per handler at boot. Returns a `Decoder` bound to `type`. Fail here for a type the format cannot handle |
 | `encoder(type)` | Called once per handler at boot. Returns an `Encoder` bound to `type` |
 | `write(response, value)` | Sets the response content type and returns the body bytes. For handlers that write directly |
-| `contentType()` | Media type the codec reads and writes. OpenAPI uses it |
-| `wireName(field)` | The name a field has in this format, or `null` when the format does not carry it. Asked at boot only, by whatever matches names a client sends (paging) and by the published document. The Jackson codecs answer as the mapper reads and writes the field (`@JsonProperty`, the naming strategy, `@JsonIgnore`, `@JsonIgnoreProperties`, `@JsonIncludeProperties`), the Avaje codec as its generated adapter does |
+| `contentType()` | Media type the codec reads and writes. A typed handler answers a body in another with `415`. OpenAPI uses it |
+| `wireName(field)` | The name a field has in this format, or `null` when the format does not carry it. Asked at boot by whatever matches names a client sends (paging) and by the published document, and when a check refuses a value, to point at its fields. The Jackson codecs answer as the mapper reads and writes the field (`@JsonProperty`, the naming strategy, `@JsonIgnore`, `@JsonIgnoreProperties`, `@JsonIncludeProperties`), the Avaje codec as its generated adapter does |
 | `module(type, codec)` | Adds the codec under `type`, which handlers name in their signature, and as a `Codec`. With flash-ext-openapi on the classpath, it also documents every `CodecRequestHandler` from its signature |
 
 ```java
@@ -48,9 +48,12 @@ which hands each decoded value to the installed `Check` services that check `typ
 
 ```java
 public interface Check {
-    Consumer<Object> of(Type type);   // at boot, once per decoded type; null when nothing is checked
+    Consumer<Object> of(Type type, Codec codec);   // at boot, once per decoded type; null when nothing is checked
 }
 ```
+
+`codec` is the one that decodes the value, so a refusal can name what it points at as that codec
+writes it (`wireName`).
 
 When no `Check` answers for a type, `Decoder.of` returns the codec's own decoder and a request pays
 nothing. A validation engine's module adds one; see

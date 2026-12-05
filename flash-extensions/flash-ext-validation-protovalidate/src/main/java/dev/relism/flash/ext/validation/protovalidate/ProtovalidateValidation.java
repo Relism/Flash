@@ -43,20 +43,20 @@ public final class ProtovalidateValidation implements Module, Validation {
         return Message.class.isAssignableFrom(type);
     }
 
-    /** A collection is checked element by element, each failure's path prefixed with its index. */
+    /** A collection is checked element by element, each failure's pointer starting with its index. */
     @Override
     public void verify(Object value) {
         List<ValidationException.Violation> failures = new ArrayList<>();
         if (value instanceof Collection<?> items) {
             int index = 0;
-            for (Object item : items) check(item, "[" + index++ + "].", failures);
+            for (Object item : items) check(item, List.of(index++), failures);
         } else {
-            check(value, "", failures);
+            check(value, List.of(), failures);
         }
         if (!failures.isEmpty()) throw new ValidationException(failures);
     }
 
-    private void check(Object value, String prefix, List<ValidationException.Violation> failures) {
+    private void check(Object value, List<Object> prefix, List<ValidationException.Violation> failures) {
         if (!(value instanceof Message message)) return;
         ValidationResult result;
         try {
@@ -66,28 +66,24 @@ public final class ProtovalidateValidation implements Module, Validation {
         }
         for (build.buf.protovalidate.Violation violation : result.getViolations()) {
             build.buf.validate.Violation detail = violation.toProto();
-            failures.add(new ValidationException.Violation(prefix + path(detail),
+            failures.add(new ValidationException.Violation(pointer(prefix, detail),
                     detail.hasMessage() ? detail.getMessage() : "is invalid"));
         }
     }
 
-    private static String path(build.buf.validate.Violation violation) {
-        if (!violation.hasField()) return "message";
-        StringBuilder path = new StringBuilder();
+    private static String pointer(List<Object> prefix, build.buf.validate.Violation violation) {
+        List<Object> segments = new ArrayList<>(prefix);
         for (FieldPathElement element : violation.getField().getElementsList()) {
-            if (element.hasFieldName()) {
-                if (!path.isEmpty()) path.append('.');
-                path.append(element.getFieldName());
-            }
+            if (element.hasFieldName()) segments.add(element.getFieldName());
             switch (element.getSubscriptCase()) {
-                case INDEX -> path.append('[').append(element.getIndex()).append(']');
-                case BOOL_KEY -> path.append('[').append(element.getBoolKey()).append(']');
-                case INT_KEY -> path.append('[').append(element.getIntKey()).append(']');
-                case UINT_KEY -> path.append('[').append(Long.toUnsignedString(element.getUintKey())).append(']');
-                case STRING_KEY -> path.append("['").append(element.getStringKey()).append("']");
+                case INDEX -> segments.add(element.getIndex());
+                case BOOL_KEY -> segments.add(element.getBoolKey());
+                case INT_KEY -> segments.add(element.getIntKey());
+                case UINT_KEY -> segments.add(Long.toUnsignedString(element.getUintKey()));
+                case STRING_KEY -> segments.add(element.getStringKey());
                 default -> { }
             }
         }
-        return path.isEmpty() ? "message" : path.toString();
+        return ValidationException.Violation.pointer(segments);
     }
 }

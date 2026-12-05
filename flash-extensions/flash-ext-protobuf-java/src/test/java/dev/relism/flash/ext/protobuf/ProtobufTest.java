@@ -105,6 +105,13 @@ class ProtobufTest {
     private static Request request(byte[] body) {
         return new Request(new RequestLine(HttpMethod.POST,
                 new FastPathViews.StringByteView("/messages"), null,
-                new FastPathViews.StringByteView("HTTP/1.1"), new Http1HeaderMap()), body);
+                new FastPathViews.StringByteView("HTTP/1.1"), typed()), body);
+    }
+
+    private static Http1HeaderMap typed() {
+        byte[] line = "Content-Type: application/protobuf\r\n".getBytes(StandardCharsets.US_ASCII);
+        Http1HeaderMap headers = new Http1HeaderMap();
+        headers.reset(line, 0, line.length);
+        return headers;
     }
 }

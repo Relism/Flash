@@ -12,7 +12,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -38,12 +37,13 @@ class PreparedAppTest {
         }
         assertTrue(closed.get());
     }
-    @Test void embeddedStreamRunsOnceInsideBothApplicationsScopes() throws Exception {
-        var order = new ArrayList<String>();
+    @Test void embeddedStreamRunsOnceInsideTheMiddlewareOfBothApplications() throws Exception {
+        var order = new java.util.concurrent.CopyOnWriteArrayList<String>();
         var calls = new AtomicInteger();
+        var done = new java.util.concurrent.CountDownLatch(1);
         Middleware inner = (exchange, next) -> {
-            next.handle(exchange);
-            exchange.around(body -> { order.add("inner"); body.call(); });
+            order.add("inner");
+            try { next.handle(exchange); } finally { order.add("/inner"); }
         };
         var config = ServerConfig.builder().host("127.0.0.1").port(0).build();
         try (var child = App.create().get("/events/{id}", new SseHandler() {
@@ -53,20 +53,44 @@ class PreparedAppTest {
             }
         }, inner).prepare(config); var client = HttpClient.newHttpClient()) {
             Server server = Server.start(App.create().any("/events/**", (req, res) -> res, (exchange, next) -> {
-                child.handle(exchange);
-                exchange.around(body -> { order.add("outer"); body.call(); });
+                order.add("outer");
+                try { child.handle(exchange); } finally { order.add("/outer"); done.countDown(); }
             }), config);
             try {
                 var url = URI.create("http://127.0.0.1:" + server.port() + "/events/42");
                 var result = client.send(HttpRequest.newBuilder(url).build(), HttpResponse.BodyHandlers.ofString());
                 assertEquals(200, result.statusCode());
                 assertEquals("data: 42:outer,inner\n\n", result.body());
+                assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS));
             } finally {
                 server.stop().join();
             }
             assertEquals(1, calls.get());
-            assertEquals(List.of("outer", "inner"), order);
+            assertEquals(List.of("outer", "inner", "/inner", "/outer"), order);
         }
+    }
+
+    @Test void anAnsweredFailureOfAnEmbeddedAppFailsTheMiddlewareOfTheAppAroundIt() throws Exception {
+        var seen = new java.util.concurrent.CopyOnWriteArrayList<Throwable>();
+        var config = ServerConfig.builder().host("127.0.0.1").port(0).build();
+        try (var child = App.create().get("/events", new SseHandler() {
+            @Override protected void handle(Request request, SseStream stream) throws Exception {
+                stream.send("told");
+                throw new dev.relism.flash.http.AnsweredFailure(new IllegalStateException("told the peer"));
+            }
+        }).prepare(config); var client = HttpClient.newHttpClient()) {
+            Server server = Server.start(App.create().any("/events/**", (req, res) -> res, (exchange, next) -> {
+                try { child.handle(exchange); } catch (dev.relism.flash.http.AnsweredFailure answered) { seen.add(answered); throw answered; }
+            }), config);
+            try {
+                var result = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.port() + "/events")).build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(200, result.statusCode());
+                assertEquals("data: told\n\n", result.body());
+            } finally {
+                server.stop().join();
+            }
+        }
+        assertEquals(1, seen.size());
     }
 
     @Test void startupErrorClosesPreparedServicesAndPreservesTheError() {

@@ -16,8 +16,8 @@ routes.
 | Path parameters | `{name}` segments of the route, as required string parameters |
 | Other parameters | `@Parameter`, then what contributors add, such as the paging parameters of flash-ext-data-core for an input read from the request |
 | Request body | The input type a contributor states, such as the second type argument of a `CodecRequestHandler` with the media type of its input codec, unless it is `@FromRequest` |
-| Success response | The type a contributor states, such as the last type argument of a `CodecRequestHandler` with the media type of its output codec, or else the type returned by `handle` with JSON |
-| `4xx` and `5xx` responses | The shape Flash answers failures with: `{"error": string, "status": integer}`, as `application/json` |
+| Success response | The type a contributor states, such as the last type argument of a `CodecRequestHandler` with the media type of its output codec, or else the type returned by `handle` with JSON. A stated `Void` is `204` with no body |
+| `4xx` and `5xx` responses | The shape Flash answers failures with, the RFC 9457 problem `Problem` (`type`, `title`, `status`, `detail`, `instance`, and `errors` of `{pointer, detail}`), as `application/problem+json` |
 | Security, rate limits | Contributed by the modules that enforce them. See [contributors.md](contributors.md) |
 
 If nothing can be inferred for the success response, the document says `200` with the reason phrase
