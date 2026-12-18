@@ -42,6 +42,8 @@ final class RedisCache<K, V> implements Cache<K, V> {
     private final Function<? super K, ?> group;
     private final SetArgs entryTtl, generationTtl;
     private final boolean keepsNothing;
+    /** {@code byte[]} values are stored as they are: they need no codec, and base64 would add a third. */
+    private final boolean raw;
     private final Encoder encoder;
     private final Decoder decoder;
     final Cache<K, V> fallback;
@@ -58,6 +60,7 @@ final class RedisCache<K, V> implements Cache<K, V> {
         this.fallback = fallback;
         this.statsRecorded = spec.statsRecorded();
         this.keepsNothing = spec.ttl() != null && spec.ttl().isZero();
+        this.raw = spec.values() == byte[].class;
         long ttl = spec.ttl() == null ? 0 : Math.max(1, spec.ttl().toMillis());   // Redis counts in milliseconds
         this.entryTtl = ttl > 0 ? SetArgs.Builder.px(ttl) : new SetArgs();
         // Outlives the entries written under it; if it expires first, they only miss.
@@ -179,7 +182,8 @@ final class RedisCache<K, V> implements Cache<K, V> {
         for (int i = 0; i < found.length - 1; i++)
             if (found[i] == null || !Arrays.equals(found[i], 0, TOKEN, entry, i * TOKEN, (i + 1) * TOKEN)) return null;
         try {
-            @SuppressWarnings("unchecked") V value = (V) decoder.decode(entry, length, entry.length - length);
+            @SuppressWarnings("unchecked") V value = (V) (raw ? Arrays.copyOfRange(entry, length, entry.length)
+                    : decoder.decode(entry, length, entry.length - length));
             return value;
         } catch (Exception written) {
             return null;   // by another version of the value type: a miss, and the load replaces it
@@ -224,7 +228,8 @@ final class RedisCache<K, V> implements Cache<K, V> {
         var bytes = new ByteWriter(token.length + 256);
         bytes.writeBytes(token);
         try {
-            encoder.encode(value, bytes);
+            if (raw) bytes.writeBytes((byte[]) value);
+            else encoder.encode(value, bytes);
         } catch (Exception e) {
             throw new IllegalStateException("Cache '" + name + "' cannot encode " + value.getClass().getName(), e);
         }

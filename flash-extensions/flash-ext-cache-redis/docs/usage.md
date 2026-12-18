@@ -15,7 +15,7 @@ A command waits at most the URI's `timeout`, 500 milliseconds when the URI sets 
 
 | `CacheSpec` | Redis |
 |---|---|
-| `values(type)` | The codec's decoder for `type` reads every value back. A cache without it stays in process, in `fallback` |
+| `values(type)` | The codec's decoder for `type` reads every value back; `byte[]` values are stored as they are, without the codec. A cache without it stays in process, in `fallback` |
 | `ttl` | The entry's expiry |
 | `maxSize` | Not applied. Redis bounds memory with its own `maxmemory` and eviction policy |
 | `ttlAfterAccess` | Redis expires entries after write only, so a cache with it stays in process, in `fallback` |
