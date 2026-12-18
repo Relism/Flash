@@ -3,6 +3,7 @@ dev.relism.flash.bytes
 dev.relism.flash.ext.avaje.jsonb
 dev.relism.flash.ext.cache
 dev.relism.flash.ext.cache.caffeine
+dev.relism.flash.ext.cache.redis
 dev.relism.flash.ext.data
 dev.relism.flash.ext.data.core
 dev.relism.flash.ext.data.hibernate
