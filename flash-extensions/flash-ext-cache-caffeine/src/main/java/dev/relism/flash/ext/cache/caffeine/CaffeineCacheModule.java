@@ -12,14 +12,20 @@ import dev.relism.flash.ext.cache.CacheManager;
  * }</pre>
  *
  * <p>No configuration. Each cache declares its own size and TTL where it is built, because those
- * are properties of what is being cached, not of the process caching it. The manager is closed
- * with the app, which drops every cache, so a stopped app does not keep its values alive — which
- * matters when many apps start and stop in one JVM, as they do under test.
+ * are properties of what is being cached, not of the process caching it. One module holds one
+ * manager: installed in several apps, it gives them the same caches.
  */
 public final class CaffeineCacheModule implements Module {
 
+    private final CacheManager manager = new CaffeineCacheManager();
+
+    /** The manager this module installs, for code built outside an app. */
+    public CacheManager manager() {
+        return manager;
+    }
+
     @Override
     public void install(App app) {
-        app.add(CacheManager.class, CaffeineCacheManager.class);
+        app.add(CacheManager.class, manager);
     }
 }

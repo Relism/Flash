@@ -1,8 +1,9 @@
 # flash-ext-cache-core
 
 The cache contract: named caches obtained from a `CacheManager`, each with a size bound, expiry and
-optional hit statistics. It contains no implementation. Install a backend such as
-[`flash-ext-cache-caffeine`](../flash-ext-cache-caffeine/README.md).
+optional hit statistics, and invalidation by group. It contains no implementation. Install a backend:
+[`flash-ext-cache-caffeine`](../flash-ext-cache-caffeine/README.md) in process, or
+[`flash-ext-cache-redis`](../flash-ext-cache-redis/README.md) shared by every instance.
 
 ```xml
 <dependency>

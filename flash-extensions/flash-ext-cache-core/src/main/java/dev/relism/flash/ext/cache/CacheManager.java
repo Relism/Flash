@@ -21,7 +21,7 @@ import java.util.function.Consumer;
 public interface CacheManager {
 
     /** Creates the named cache, or returns the existing one. */
-    <K, V> Cache<K, V> build(String name, Consumer<CacheSpec> spec);
+    <K, V> Cache<K, V> build(String name, Consumer<CacheSpec<K>> spec);
 
     /** The named cache, or {@code null} if {@link #build} has not been called for it. */
     <K, V> Cache<K, V> cache(String name);
