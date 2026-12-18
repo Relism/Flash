@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.1.1](https://github.com/Relism/Flash/compare/v5.1.0...v5.1.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **ext-cache-redis:** store byte[] values as they are ([#43](https://github.com/Relism/Flash/issues/43)) ([2740c54](https://github.com/Relism/Flash/commit/2740c5419545377c00baedea693eac6d42543434))
+
 ## [5.1.0](https://github.com/Relism/Flash/compare/v5.0.0...v5.1.0) (2026-12-18)
 
 
