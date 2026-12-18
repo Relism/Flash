@@ -193,7 +193,14 @@ class RedisCacheTest {
 
         assertArrayEquals(pdf, read);
         // two generations, then the six bytes themselves: no codec, no base64
-        assertEquals("78", server.execInContainer("redis-cli", "STRLEN", "bytes:key:k").getStdout().trim());
+        assertEquals("78", server.execInContainer("redis-cli", "STRLEN", "bytes:bytes:k").getStdout().trim());
+    }
+
+    @Test
+    void bytesNeverReadAnEntryTheCodecWrote() {
+        one.manager().<String, String>build("formats", spec -> spec.ttl(Duration.ofMinutes(1)).values(String.class)).put("k", "text");
+
+        assertNull(two.manager().<String, byte[]>build("formats", spec -> spec.ttl(Duration.ofMinutes(1)).values(byte[].class)).getIfPresent("k"));
     }
 
     @Test

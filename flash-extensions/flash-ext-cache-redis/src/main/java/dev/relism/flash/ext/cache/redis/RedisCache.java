@@ -26,7 +26,8 @@ import java.util.function.Function;
  * A cache in Redis, invalidated by generations.
  *
  * <p>The cache, each group and each key have a generation: a random token under {@code <name>:gen},
- * {@code <name>:group:<group>} and {@code <name>:gen:<key>}. An entry, under {@code <name>:key:<key>},
+ * {@code <name>:group:<group>} and {@code <name>:gen:<key>}. An entry, under {@code <name>:key:<key>}
+ * ({@code <name>:bytes:<key>} for {@code byte[]} values, so no codec-written entry is read as raw bytes),
  * starts with the generations it was loaded under, and counts only while they are all current.
  * Invalidating deletes a generation, in one command and without knowing the keys; a load that
  * started before, on any instance, writes under the old generation, so it is never read. A
@@ -42,7 +43,7 @@ final class RedisCache<K, V> implements Cache<K, V> {
     private final Function<? super K, ?> group;
     private final SetArgs entryTtl, generationTtl;
     private final boolean keepsNothing;
-    /** {@code byte[]} values are stored as they are: they need no codec, and base64 would add a third. */
+    /** {@code byte[]} values are stored as they are: they need no codec, and base64 would make them a third larger. */
     private final boolean raw;
     private final Encoder encoder;
     private final Decoder decoder;
@@ -242,7 +243,7 @@ final class RedisCache<K, V> implements Cache<K, V> {
     }
 
     private String entry(K key) {
-        return name + ":key:" + key;
+        return name + (raw ? ":bytes:" : ":key:") + key;
     }
 
     private void count(boolean hit) {

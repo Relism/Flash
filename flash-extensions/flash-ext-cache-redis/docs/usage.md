@@ -35,6 +35,7 @@ The cache name is the prefix of every Redis key the cache uses, so it cannot con
 | Redis key | Holds |
 |---|---|
 | `<name>:key:<key>` | The entry: its generations, then the value as `codec` writes it |
+| `<name>:bytes:<key>` | The entry of a `byte[]` cache: its generations, then the bytes |
 | `<name>:gen` | The generation of the cache |
 | `<name>:group:<group>` | The generation of a group |
 | `<name>:gen:<key>` | The generation of a key |
