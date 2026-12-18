@@ -73,7 +73,7 @@ final class RedisCache<K, V> implements Cache<K, V> {
             try {
                 mine.complete(fetch(key, loader));
             } catch (Throwable failure) {
-                mine.completeExceptionally(failure);
+                mine.completeExceptionally(new CompletionException(failure));   // wrapped once, so join unwraps exactly it
             } finally {
                 loading.remove(key, mine);
             }
@@ -251,7 +251,7 @@ final class RedisCache<K, V> implements Cache<K, V> {
         try {
             return load.join();
         } catch (CompletionException failure) {
-            throw RedisCache.<RuntimeException>rethrow(failure.getCause() == null ? failure : failure.getCause());
+            throw RedisCache.<RuntimeException>rethrow(failure.getCause());
         }
     }
 

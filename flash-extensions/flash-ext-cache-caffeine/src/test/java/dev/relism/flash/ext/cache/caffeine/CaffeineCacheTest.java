@@ -218,6 +218,9 @@ class CaffeineCacheTest {
 
         assertEquals("down", failure.getMessage());
         assertEquals("v", cache.load("k", key -> "v"));
+
+        var thrown = new java.util.concurrent.CompletionException(new java.io.IOException());
+        assertSame(thrown, assertThrows(java.util.concurrent.CompletionException.class, () -> cache.get("j", key -> { throw thrown; })));
     }
 
     @Test
