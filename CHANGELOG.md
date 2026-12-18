@@ -1,5 +1,12 @@
 # Changelog
 
+## [5.1.0](https://github.com/Relism/Flash/compare/v5.0.0...v5.1.0) (2026-12-18)
+
+
+### Features
+
+* **ext-cache-redis:** Redis backend, invalidation by group and loaders that throw ([#41](https://github.com/Relism/Flash/issues/41)) ([c200c9e](https://github.com/Relism/Flash/commit/c200c9e5d83d53ea09512ebd9e4354df4f800eeb))
+
 ## [5.0.0](https://github.com/Relism/Flash/compare/v4.1.0...v5.0.0) (2026-12-05)
 
 
