@@ -185,6 +185,25 @@ class RedisCacheTest {
     }
 
     @Test
+    void bytesAreStoredAsTheyAre() throws Exception {
+        byte[] pdf = {'%', 'P', 'D', 'F', 0, (byte) 0xff};
+        one.manager().<String, byte[]>build("bytes", spec -> spec.ttl(Duration.ofMinutes(1)).values(byte[].class)).put("k", pdf);
+
+        byte[] read = two.manager().<String, byte[]>build("bytes", spec -> spec.ttl(Duration.ofMinutes(1)).values(byte[].class)).getIfPresent("k");
+
+        assertArrayEquals(pdf, read);
+        // two generations, then the six bytes themselves: no codec, no base64
+        assertEquals("78", server.execInContainer("redis-cli", "STRLEN", "bytes:bytes:k").getStdout().trim());
+    }
+
+    @Test
+    void bytesNeverReadAnEntryTheCodecWrote() {
+        one.manager().<String, String>build("formats", spec -> spec.ttl(Duration.ofMinutes(1)).values(String.class)).put("k", "text");
+
+        assertNull(two.manager().<String, byte[]>build("formats", spec -> spec.ttl(Duration.ofMinutes(1)).values(byte[].class)).getIfPresent("k"));
+    }
+
+    @Test
     void aZeroTtlKeepsNothing() {
         Cache<String, String> brief = one.manager().build("brief", spec -> spec.ttl(Duration.ZERO).values(String.class));
         brief.put("k", "v");

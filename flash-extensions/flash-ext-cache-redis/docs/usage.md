@@ -15,7 +15,7 @@ A command waits at most the URI's `timeout`, 500 milliseconds when the URI sets 
 
 | `CacheSpec` | Redis |
 |---|---|
-| `values(type)` | The codec's decoder for `type` reads every value back. A cache without it stays in process, in `fallback` |
+| `values(type)` | The codec's decoder for `type` reads every value back; `byte[]` values are stored as they are, without the codec. A cache without it stays in process, in `fallback` |
 | `ttl` | The entry's expiry |
 | `maxSize` | Not applied. Redis bounds memory with its own `maxmemory` and eviction policy |
 | `ttlAfterAccess` | Redis expires entries after write only, so a cache with it stays in process, in `fallback` |
@@ -35,6 +35,7 @@ The cache name is the prefix of every Redis key the cache uses, so it cannot con
 | Redis key | Holds |
 |---|---|
 | `<name>:key:<key>` | The entry: its generations, then the value as `codec` writes it |
+| `<name>:bytes:<key>` | The entry of a `byte[]` cache: its generations, then the bytes |
 | `<name>:gen` | The generation of the cache |
 | `<name>:group:<group>` | The generation of a group |
 | `<name>:gen:<key>` | The generation of a key |
