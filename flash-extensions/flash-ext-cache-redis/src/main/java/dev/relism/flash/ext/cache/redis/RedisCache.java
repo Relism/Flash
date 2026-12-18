@@ -81,11 +81,10 @@ final class RedisCache<K, V> implements Cache<K, V> {
             }
             return join(mine).value();
         }
+        count(true);   // found another caller's load, as Caffeine counts it, whatever its outcome
         Loaded<V> shared = join(other);
-        // Another instance may have invalidated it since this read started.
-        if (shared.token() != null && !current(key, shared.token())) return fetch(key, loader).value();
-        count(true);   // served by another caller's load, as Caffeine counts it
-        return shared.value();
+        // Another instance may have invalidated it since this read started: a lookup of its own.
+        return shared.token() == null || current(key, shared.token()) ? shared.value() : fetch(key, loader).value();
     }
 
     private <X extends Exception> Loaded<V> fetch(K key, Loader<? super K, ? extends V, X> loader) throws X {
