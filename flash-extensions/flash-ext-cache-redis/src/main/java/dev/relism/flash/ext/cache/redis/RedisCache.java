@@ -44,7 +44,7 @@ final class RedisCache<K, V> implements Cache<K, V> {
     private final Encoder encoder;
     private final Decoder decoder;
     final Cache<K, V> fallback;
-    private final ConcurrentHashMap<K, CompletableFuture<V>> loading = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<K, CompletableFuture<Loaded<V>>> loading = new ConcurrentHashMap<>();
     private final boolean statsRecorded;
     private final LongAdder hits = new LongAdder(), misses = new LongAdder();
 
@@ -56,44 +56,56 @@ final class RedisCache<K, V> implements Cache<K, V> {
         this.decoder = codec.decoder(spec.values());
         this.fallback = fallback;
         this.statsRecorded = spec.statsRecorded();
-        long ttl = spec.ttl() == null ? 0 : spec.ttl().toMillis();
+        long ttl = spec.ttl() == null ? 0 : Math.max(1, spec.ttl().toMillis());   // Redis counts in milliseconds
         this.entryTtl = ttl > 0 ? SetArgs.Builder.px(ttl) : new SetArgs();
         // Outlives the entries written under it; if it expires first, they only miss.
         this.generationTtl = ttl > 0 ? SetArgs.Builder.nx().px(2 * ttl) : SetArgs.Builder.nx();
     }
 
+    /** A value and the generations it was read or loaded under; none when the fallback served it. */
+    private record Loaded<V>(V value, byte[] token) {}
+
     @Override
     public <X extends Exception> V load(K key, Loader<? super K, ? extends V, X> loader) throws X {
+        var mine = new CompletableFuture<Loaded<V>>();
+        var other = loading.putIfAbsent(key, mine);
+        if (other == null) {
+            try {
+                mine.complete(fetch(key, loader));
+            } catch (Throwable failure) {
+                mine.completeExceptionally(failure);
+            } finally {
+                loading.remove(key, mine);
+            }
+            return join(mine).value();
+        }
+        Loaded<V> shared = join(other);
+        // Another instance may have invalidated it since this read started.
+        return shared.token() == null || current(key, shared.token()) ? shared.value() : fetch(key, loader).value();
+    }
+
+    private <X extends Exception> Loaded<V> fetch(K key, Loader<? super K, ? extends V, X> loader) throws X {
         byte[] token;
         try {
             byte[][] found = find(key);
             V value = current(found);
             count(value != null);
-            if (value != null) return value;
+            if (value != null) return new Loaded<>(value, concat(Arrays.copyOf(found, found.length - 1)));
             token = claim(key);
         } catch (RedisException unreachable) {
-            return fallback.load(key, loader);
+            return new Loaded<>(fallback.load(key, loader), null);
         }
-        var mine = new CompletableFuture<V>();
-        var other = loading.putIfAbsent(key, mine);
-        if (other != null) return join(other);
-        try {
-            V value = loader.load(key);
-            if (value != null) quietly(() -> write(token, key, value));
-            mine.complete(value);
-            return value;
-        } catch (Throwable failure) {
-            mine.completeExceptionally(failure);
-            throw failure;
-        } finally {
-            loading.remove(key, mine);
-        }
+        V value = loader.load(key);
+        if (value != null) quietly(() -> write(token, key, value));
+        return new Loaded<>(value, token);
     }
 
     @Override
     public V getIfPresent(K key) {
         try {
-            return current(find(key));
+            V value = current(find(key));
+            count(value != null);
+            return value;
         } catch (RedisException unreachable) {
             return fallback.getIfPresent(key);
         }
@@ -136,10 +148,12 @@ final class RedisCache<K, V> implements Cache<K, V> {
         return -1;
     }
 
-    /** Lookups by this instance; Redis evicts on its own policy, so evictions are not known. */
+    /** Lookups by this instance, in Redis and in the fallback; Redis evicts on its own policy, so only the fallback's evictions are known. */
     @Override
     public CacheStats stats() {
-        return statsRecorded ? new CacheStats(hits.sum(), misses.sum(), 0) : CacheStats.DISABLED;
+        if (!statsRecorded) return CacheStats.DISABLED;
+        CacheStats away = fallback.stats();
+        return new CacheStats(hits.sum() + away.hits(), misses.sum() + away.misses(), away.evictions());
     }
 
     /** The generations of {@code key}, then its entry. */
@@ -166,13 +180,35 @@ final class RedisCache<K, V> implements Cache<K, V> {
         }
     }
 
+    /** Whether {@code token} still names the current generations of {@code key}. */
+    private boolean current(K key, byte[] token) {
+        try {
+            List<KeyValue<String, byte[]>> values = redis.call(c -> c.mget(generations(key)));
+            return Arrays.equals(token, concat(values.stream().map(value -> value.getValueOrElse(null)).toArray(byte[][]::new)));
+        } catch (RedisException unreachable) {
+            return false;
+        }
+    }
+
     /** The current generations of {@code key}, starting any that is missing. */
     private byte[] claim(K key) {
-        var token = new ByteWriter(3 * TOKEN);
-        for (String generation : generations(key)) {
+        String[] generations = generations(key);
+        byte[][] token = new byte[generations.length][];
+        for (int i = 0; i < generations.length; i++) {
+            String generation = generations[i];
             byte[] fresh = UUID.randomUUID().toString().getBytes(StandardCharsets.US_ASCII);
             byte[] current = redis.call(c -> c.setGet(generation, fresh, generationTtl));
-            token.writeBytes(current == null ? fresh : current);
+            token[i] = current == null ? fresh : current;
+        }
+        return concat(token);
+    }
+
+    /** Generations side by side, or null if one is missing. */
+    private static byte[] concat(byte[][] generations) {
+        var token = new ByteWriter(generations.length * TOKEN);
+        for (byte[] generation : generations) {
+            if (generation == null) return null;
+            token.writeBytes(generation);
         }
         return Arrays.copyOf(token.array(), token.length());
     }
@@ -210,11 +246,12 @@ final class RedisCache<K, V> implements Cache<K, V> {
         }
     }
 
-    private static <V> V join(CompletableFuture<V> other) {
+    /** The load's result, or its exception as the loader threw it, for its owner and every caller that waited. */
+    private static <T> T join(CompletableFuture<T> load) {
         try {
-            return other.join();
+            return load.join();
         } catch (CompletionException failure) {
-            throw RedisCache.<RuntimeException>rethrow(failure.getCause());
+            throw RedisCache.<RuntimeException>rethrow(failure.getCause() == null ? failure : failure.getCause());
         }
     }
 

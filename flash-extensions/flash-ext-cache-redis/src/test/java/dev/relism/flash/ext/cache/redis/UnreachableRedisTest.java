@@ -44,4 +44,11 @@ class UnreachableRedisTest {
             assertSame(library, redis.manager().cache("library"));
         }
     }
+
+    @Test
+    void aCacheInRedisCannotHaveAColonInItsName() {
+        try (var redis = new RedisCacheModule("redis://127.0.0.1:1", new Json(new JsonMapper()), new CaffeineCacheModule().manager())) {
+            assertThrows(IllegalArgumentException.class, () -> redis.manager().build("orders:key", spec -> spec.values(String.class)));
+        }
+    }
 }

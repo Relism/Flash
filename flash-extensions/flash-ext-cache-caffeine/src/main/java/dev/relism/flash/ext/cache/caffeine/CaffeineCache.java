@@ -39,13 +39,13 @@ final class CaffeineCache<K, V> implements Cache<K, V> {
                 mine.complete(loader.load(key));
             } catch (Throwable failure) {
                 mine.completeExceptionally(failure);
-                throw failure;
             }
         }
+        // The owner and every caller that waited get the same result, or the exception as the loader threw it.
         try {
             return found.join();
         } catch (CompletionException failure) {
-            throw CaffeineCache.<RuntimeException>rethrow(failure.getCause());
+            throw CaffeineCache.<RuntimeException>rethrow(failure.getCause() == null ? failure : failure.getCause());
         }
     }
 

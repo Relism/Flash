@@ -102,6 +102,40 @@ class RedisCacheTest {
     }
 
     @Test
+    void aReadThatJoinsALoadInvalidatedOnAnotherInstanceLoadsAgain() throws Exception {
+        CountDownLatch loading = new CountDownLatch(1), invalidated = new CountDownLatch(1);
+        Thread slow = Thread.ofVirtual().start(() -> invoices(one, "joining").get("alice/1", key -> {
+            loading.countDown();
+            try {
+                invalidated.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new Invoice("before", 0);
+        }));
+        loading.await();
+        invoices(two, "joining").invalidateGroup("alice");
+
+        var late = new java.util.concurrent.CompletableFuture<Invoice>();
+        Thread joiner = Thread.ofVirtual().start(() -> late.complete(invoices(one, "joining").get("alice/1", key -> new Invoice("after", 0))));
+        Thread.sleep(200);   // the joiner is now waiting on the slow load
+        invalidated.countDown();
+        slow.join();
+        joiner.join();
+
+        assertEquals("after", late.get().id());
+    }
+
+    @Test
+    void aZeroTtlKeepsNothing() throws Exception {
+        Cache<String, String> brief = one.manager().build("brief", spec -> spec.ttl(Duration.ZERO).values(String.class));
+        brief.put("k", "v");
+        Thread.sleep(20);
+
+        assertNull(brief.getIfPresent("k"));
+    }
+
+    @Test
     void aCheckedFailureReachesTheCallerAndIsNotCached() {
         assertThrows(IOException.class, () -> invoices(one, "failing").load("alice/1", key -> {
             throw new IOException("down");

@@ -35,5 +35,7 @@ Cache 'users' already exists as maxSize=10000 ttl=PT10M ... but was requested as
 ## Lifecycle
 
 One module holds one manager. Installed in several apps, it gives them the same caches, so what one
-app invalidates the others no longer see. Caches do not survive a restart and are not shared between
+app invalidates the others no longer see. That includes the caches extensions build for themselves
+under fixed names, such as the OAuth server's client documents: give apps whose policies differ a
+module each. Caches do not survive a restart and are not shared between
 instances. For shared state use [flash-ext-cache-redis](../../flash-ext-cache-redis/README.md).

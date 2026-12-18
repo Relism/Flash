@@ -16,7 +16,8 @@ import java.util.function.Function;
  * invalidating.
  *
  * <p>Invalidation wins over a load in progress: once {@link #invalidate}, {@link #invalidateGroup}
- * or {@link #invalidateAll} returns, no read returns a value whose load started before it.
+ * or {@link #invalidateAll} returns, no read that starts afterwards returns a value whose load
+ * started before it. A read already under way when the invalidation came may still return it.
  *
  * @param <K> key type — must have a stable {@code hashCode}/{@code equals}
  * @param <V> value type

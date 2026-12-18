@@ -21,7 +21,6 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -41,7 +40,7 @@ final class RedisCacheManager implements CacheManager {
     private final CacheManager fallback;
     private final Map<String, Entry> caches = new ConcurrentHashMap<>();
     private final ReentrantLock connecting = new ReentrantLock();
-    private final AtomicBoolean down = new AtomicBoolean();
+    private volatile boolean down, closed;
     private volatile StatefulRedisConnection<String, byte[]> connection;
     private volatile long retryAt = System.nanoTime();
 
@@ -68,6 +67,8 @@ final class RedisCacheManager implements CacheManager {
         configure.accept(spec);
         // A cache that does not say how to decode its values, such as one a library builds, stays in process.
         if (spec.values() == null || spec.ttlAfterAccess() != null) return fallback.build(name, configure);
+        // The name is the prefix of its Redis keys: with a colon, `a:key` and `a` could collide.
+        if (name.contains(":")) throw new IllegalArgumentException("Cache '" + name + "' lives in Redis: its name cannot contain ':'");
 
         Entry entry = caches.computeIfAbsent(name, key -> new Entry(spec.toString(),
                 new RedisCache<>(this, name, spec, codec, fallback.build(name, configure))));
@@ -93,24 +94,35 @@ final class RedisCacheManager implements CacheManager {
     <T> T call(Function<RedisCommands<String, byte[]>, T> command) {
         try {
             T result = command.apply(commands());
-            if (down.compareAndSet(true, false)) log.info("Redis at {} answers again: caches use it", where);
+            if (down) up();
             return result;
         } catch (RedisException unreachable) {
-            if (down.compareAndSet(false, true)) {
-                log.warn("Redis at {} is unreachable, caches fall back to {} until it answers: {}",
-                        where, fallback.getClass().getSimpleName(), unreachable.getMessage());
-                // What the fallback kept from an earlier outage may have been invalidated in Redis since.
-                caches.values().forEach(entry -> entry.cache.fallback.invalidateAll());
-            }
+            if (!down) down(unreachable);
             throw unreachable;
         }
+    }
+
+    private synchronized void up() {
+        if (!down) return;
+        down = false;
+        log.info("Redis at {} answers again: caches use it", where);
+    }
+
+    /** Short and in memory: every caller that fails meanwhile waits here, so none reads a fallback not yet emptied. */
+    private synchronized void down(RedisException unreachable) {
+        if (down) return;
+        log.warn("Redis at {} is unreachable, caches fall back to {} until it answers: {}",
+                where, fallback.getClass().getSimpleName(), unreachable.getMessage());
+        // What the fallback kept from an earlier outage may have been invalidated in Redis since.
+        caches.values().forEach(entry -> entry.cache.fallback.invalidateAll());
+        down = true;
     }
 
     private RedisCommands<String, byte[]> commands() {
         var open = connection;
         if (open != null) return open.sync();
         // One caller connects, at most every RETRY; the others fall back meanwhile instead of queueing.
-        if (System.nanoTime() - retryAt < 0 || !connecting.tryLock()) throw new RedisConnectionException("Not connected to Redis at " + where);
+        if (closed || System.nanoTime() - retryAt < 0 || !connecting.tryLock()) throw new RedisConnectionException("Not connected to Redis at " + where);
         try {
             if (connection == null) {
                 retryAt = System.nanoTime() + RETRY;
@@ -123,6 +135,7 @@ final class RedisCacheManager implements CacheManager {
     }
 
     void shutdown() {
+        closed = true;
         var open = connection;
         if (open != null) open.close();
         client.shutdown();

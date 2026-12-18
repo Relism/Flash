@@ -30,7 +30,7 @@ the app installs Redis.
 ## Keys and invalidation
 
 A key is written with its `toString()`, so keys need a stable one: strings, numbers, records of them.
-The cache name is the prefix of every Redis key the cache uses:
+The cache name is the prefix of every Redis key the cache uses, so it cannot contain `:`:
 
 | Redis key | Holds |
 |---|---|
@@ -48,8 +48,11 @@ so no eviction policy can bring back a stale entry.
 An entry that no longer decodes, because the value type changed between two releases, is a miss: the
 load replaces it.
 
-`load` runs the loader once per key across the concurrent callers of one instance. Two instances
-missing the same key at the same moment both load it.
+`load` runs the loader once per key across the concurrent callers of one instance. A caller that
+waited on another's load checks that its generations are still current, and loads again if another
+instance invalidated them meanwhile. Two instances missing the same key at the same moment both load it.
+
+A `ttl` under a millisecond counts as one millisecond, the precision of Redis expiry.
 
 ## When Redis is away
 

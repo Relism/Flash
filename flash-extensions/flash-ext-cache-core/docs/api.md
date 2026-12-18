@@ -53,7 +53,8 @@ Invoice invoice = invoices.load(id, stripe::invoice);   // stripe::invoice throw
 A cache can be held in a field and shared by all threads. Keys need a stable `equals` and `hashCode`.
 
 Invalidation wins over a load in progress: once `invalidate`, `invalidateGroup` or `invalidateAll`
-returns, no read returns a value whose load started before it.
+returns, no read that starts afterwards returns a value whose load started before it. A read already
+under way when the invalidation came may still return it.
 
 ## CacheStats
 
