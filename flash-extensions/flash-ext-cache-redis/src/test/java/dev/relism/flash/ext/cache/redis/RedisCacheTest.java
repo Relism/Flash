@@ -151,6 +151,40 @@ class RedisCacheTest {
     }
 
     @Test
+    void aFailedLoadReachesEveryCallerAndCountsEachOnce() throws Exception {
+        Cache<String, Invoice> cache = invoices(one, "failed");
+        CountDownLatch loading = new CountDownLatch(1), release = new CountDownLatch(1);
+        var failures = new java.util.concurrent.ConcurrentLinkedQueue<Throwable>();
+        Thread first = Thread.ofVirtual().start(() -> {
+            try {
+                cache.load("alice/1", key -> {
+                    loading.countDown();
+                    release.await();
+                    throw new IOException("down");
+                });
+            } catch (Exception e) {
+                failures.add(e);
+            }
+        });
+        loading.await();
+        Thread second = Thread.ofVirtual().start(() -> {
+            try {
+                cache.load("alice/1", key -> new Invoice(key, 2));
+            } catch (Exception e) {
+                failures.add(e);
+            }
+        });
+        Thread.sleep(200);   // the second caller is now waiting on the first one's load
+        release.countDown();
+        first.join();
+        second.join();
+
+        assertEquals(2, failures.stream().filter(IOException.class::isInstance).count());
+        assertEquals(1, cache.stats().misses());
+        assertEquals(1, cache.stats().hits());
+    }
+
+    @Test
     void aZeroTtlKeepsNothing() {
         Cache<String, String> brief = one.manager().build("brief", spec -> spec.ttl(Duration.ZERO).values(String.class));
         brief.put("k", "v");
