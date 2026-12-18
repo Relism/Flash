@@ -127,10 +127,9 @@ class RedisCacheTest {
     }
 
     @Test
-    void aZeroTtlKeepsNothing() throws Exception {
+    void aZeroTtlKeepsNothing() {
         Cache<String, String> brief = one.manager().build("brief", spec -> spec.ttl(Duration.ZERO).values(String.class));
         brief.put("k", "v");
-        Thread.sleep(20);
 
         assertNull(brief.getIfPresent("k"));
     }

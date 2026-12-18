@@ -41,6 +41,7 @@ final class RedisCache<K, V> implements Cache<K, V> {
     private final String name;
     private final Function<? super K, ?> group;
     private final SetArgs entryTtl, generationTtl;
+    private final boolean keepsNothing;
     private final Encoder encoder;
     private final Decoder decoder;
     final Cache<K, V> fallback;
@@ -56,6 +57,7 @@ final class RedisCache<K, V> implements Cache<K, V> {
         this.decoder = codec.decoder(spec.values());
         this.fallback = fallback;
         this.statsRecorded = spec.statsRecorded();
+        this.keepsNothing = spec.ttl() != null && spec.ttl().isZero();
         long ttl = spec.ttl() == null ? 0 : Math.max(1, spec.ttl().toMillis());   // Redis counts in milliseconds
         this.entryTtl = ttl > 0 ? SetArgs.Builder.px(ttl) : new SetArgs();
         // Outlives the entries written under it; if it expires first, they only miss.
@@ -89,9 +91,12 @@ final class RedisCache<K, V> implements Cache<K, V> {
         try {
             byte[][] found = find(key);
             V value = current(found);
-            count(value != null);
-            if (value != null) return new Loaded<>(value, concat(Arrays.copyOf(found, found.length - 1)));
+            if (value != null) {
+                count(true);
+                return new Loaded<>(value, concat(Arrays.copyOf(found, found.length - 1)));
+            }
             token = claim(key);
+            count(false);   // after claim: if Redis fails now, the fallback counts this lookup
         } catch (RedisException unreachable) {
             return new Loaded<>(fallback.load(key, loader), null);
         }
@@ -214,6 +219,7 @@ final class RedisCache<K, V> implements Cache<K, V> {
     }
 
     private void write(byte[] token, K key, V value) {
+        if (keepsNothing) return;
         var bytes = new ByteWriter(token.length + 256);
         bytes.writeBytes(token);
         try {

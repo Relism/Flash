@@ -52,7 +52,7 @@ load replaces it.
 waited on another's load checks that its generations are still current, and loads again if another
 instance invalidated them meanwhile. Two instances missing the same key at the same moment both load it.
 
-A `ttl` under a millisecond counts as one millisecond, the precision of Redis expiry.
+A `ttl` of zero keeps nothing; one under a millisecond counts as one millisecond, the precision of Redis expiry.
 
 ## When Redis is away
 
