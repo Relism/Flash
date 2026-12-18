@@ -127,6 +127,30 @@ class RedisCacheTest {
     }
 
     @Test
+    void everyConcurrentCallerIsOneLookup() throws Exception {
+        Cache<String, Invoice> cache = invoices(one, "counted");
+        CountDownLatch loading = new CountDownLatch(1), release = new CountDownLatch(1);
+        Thread first = Thread.ofVirtual().start(() -> cache.get("alice/1", key -> {
+            loading.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new Invoice(key, 1);
+        }));
+        loading.await();
+        Thread second = Thread.ofVirtual().start(() -> cache.get("alice/1", key -> new Invoice(key, 2)));
+        Thread.sleep(200);   // the second caller is now waiting on the first one's load
+        release.countDown();
+        first.join();
+        second.join();
+
+        assertEquals(1, cache.stats().misses());
+        assertEquals(1, cache.stats().hits());
+    }
+
+    @Test
     void aZeroTtlKeepsNothing() {
         Cache<String, String> brief = one.manager().build("brief", spec -> spec.ttl(Duration.ZERO).values(String.class));
         brief.put("k", "v");
