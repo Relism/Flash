@@ -66,7 +66,7 @@ Allowed scopes: `core`, `testing`, `ext-jackson`, `ext-avaje-jsonb`, `ext-openap
 `ext-oidc`, `ext-saml`, `ext-protobuf-java`, `ext-grpc`, `ext-ndjson`, `ext-webdav`, `ext-validation-protovalidate`, `ext-micrometer`,
 `ext-view-core`, `ext-view-jte`, `ext-view-thymeleaf`, `ext-limiter`, `ext-vite`,
 `ext-mcp`, `ext-validation`, `ext-scheduler`, `ext-data-core`, `ext-data-jdbc`, `ext-data-hibernate`,
-`ext-cache-core`, `ext-cache-caffeine`, `release`, `deps`, `ci`.
+`ext-cache-core`, `ext-cache-caffeine`, `ext-cache-redis`, `release`, `deps`, `ci`.
 
 Examples:
 ```

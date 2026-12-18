@@ -47,6 +47,7 @@
         <module>flash-ext-data-hibernate</module>
         <module>flash-ext-cache-core</module>
         <module>flash-ext-cache-caffeine</module>
+        <module>flash-ext-cache-redis</module>
         <module>flash-ext-micrometer</module>
         <module>flash-ext-micrometer-prometheus</module>
     </modules>
@@ -79,9 +80,19 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>${project.groupId}</groupId>
+                <artifactId>flash-ext-cache-redis</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>com.github.ben-manes.caffeine</groupId>
                 <artifactId>caffeine</artifactId>
                 <version>${caffeine.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.lettuce</groupId>
+                <artifactId>lettuce-core</artifactId>
+                <version>${lettuce.version}</version>
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>

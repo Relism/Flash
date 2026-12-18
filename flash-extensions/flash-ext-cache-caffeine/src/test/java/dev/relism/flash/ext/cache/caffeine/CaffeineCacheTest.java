@@ -155,18 +155,96 @@ class CaffeineCacheTest {
         assertNull(manager().cache("never-built"));
     }
 
-    /** Why the manager is closed with the app: values must not outlive the app holding them. */
     @Test
-    void stoppingTheAppReleasesEveryCache() {
-        App standalone = App.create().install(new CaffeineCacheModule());
-        Server server = Server.start(standalone, ServerConfig.builder()
-                .port(0).host("127.0.0.1").shutdownDrainTimeoutMs(250).build());
-        CacheManager manager = standalone.services().get(CacheManager.class);
-        manager.build("scoped", spec -> spec.maxSize(10)).put("k", "v");
-        assertEquals(1, manager.names().size());
+    void oneModuleGivesSeveralAppsTheSameCaches() {
+        CaffeineCacheModule caches = new CaffeineCacheModule();
+        App first = App.create().install(caches), second = App.create().install(caches);
+        Server one = Server.start(first, local()), two = Server.start(second, local());
+        try {
+            first.services().get(CacheManager.class).build("both", spec -> spec.maxSize(10)).put("k", "v");
 
-        server.stop().join();
+            assertEquals("v", second.services().get(CacheManager.class).cache("both").getIfPresent("k"));
+            assertSame(caches.manager(), second.services().get(CacheManager.class));
+        } finally {
+            one.stop().join();
+            two.stop().join();
+        }
+    }
 
-        assertTrue(manager.names().isEmpty(), "caches must be released when the app stops");
+    @Test
+    void invalidateGroupDropsEveryKeyOfThatGroupAndNoOther() {
+        Cache<String, String> cache = manager().build("grouped", spec -> spec.maxSize(10).group(key -> key.split("/")[0]));
+        cache.put("alice/invoices", "1");
+        cache.put("alice/card", "2");
+        cache.put("bob/invoices", "3");
+
+        cache.invalidateGroup("alice");
+
+        assertNull(cache.getIfPresent("alice/invoices"));
+        assertNull(cache.getIfPresent("alice/card"));
+        assertEquals("3", cache.getIfPresent("bob/invoices"));
+        assertThrows(IllegalStateException.class, () -> manager().build("ungrouped", spec -> spec.maxSize(1)).invalidateGroup("x"));
+    }
+
+    @Test
+    void aLoadInProgressWhenItsGroupIsInvalidatedIsNeverServedAfterwards() throws Exception {
+        Cache<String, String> cache = manager().build("racing", spec -> spec.maxSize(10).group(key -> key.split("/")[0]));
+        CountDownLatch loading = new CountDownLatch(1), invalidated = new CountDownLatch(1);
+        Thread slow = Thread.ofVirtual().start(() -> cache.get("alice/invoices", key -> {
+            loading.countDown();
+            try {
+                invalidated.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return "before";
+        }));
+        loading.await();
+
+        cache.invalidateGroup("alice");
+        invalidated.countDown();
+        slow.join();
+
+        assertEquals("after", cache.get("alice/invoices", key -> "after"));
+    }
+
+    @Test
+    void aCheckedFailureReachesTheCallerAndIsNotCached() {
+        Cache<String, String> cache = manager().build("failing", spec -> spec.maxSize(10));
+
+        java.io.IOException failure = assertThrows(java.io.IOException.class, () -> cache.load("k", key -> {
+            throw new java.io.IOException("down");
+        }));
+
+        assertEquals("down", failure.getMessage());
+        assertEquals("v", cache.load("k", key -> "v"));
+    }
+
+    @Test
+    @org.junit.jupiter.api.Timeout(10)
+    void aSlowLoadDoesNotHoldBackAnotherKey() throws Exception {
+        record Colliding(int id) {
+            @Override public int hashCode() { return 0; }   // every key in one bin of the map
+        }
+        Cache<Colliding, String> cache = manager().build("slow", spec -> spec.maxSize(10));
+        CountDownLatch loading = new CountDownLatch(1), release = new CountDownLatch(1);
+        Thread slow = Thread.ofVirtual().start(() -> cache.get(new Colliding(1), key -> {
+            loading.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return "slow";
+        }));
+        loading.await();
+
+        assertEquals("fast", cache.get(new Colliding(2), key -> "fast"));
+        release.countDown();
+        slow.join();
+    }
+
+    private static ServerConfig local() {
+        return ServerConfig.builder().port(0).host("127.0.0.1").shutdownDrainTimeoutMs(250).build();
     }
 }
